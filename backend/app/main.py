@@ -99,5 +99,34 @@ async def root():
         "database_status": db_status
     }
 
+
+@app.get("/v1/models")
+async def list_models():
+    """Minimal OpenAI-compatible model listing for readiness probes/tooling.
+
+    RapidDoc is not an OpenAI inference server. This endpoint only advertises
+    the engines this backend really uses, so probes that check `/health` and
+    `/v1/models` together no longer log a misleading 404 on every poll.
+    """
+    data = [
+        {"id": name, "object": "model", "created": 0, "owned_by": "rapiddoc"}
+        for name in (
+            "rapiddoc_intent_model",
+            "rapiddoc_text_rewriter",
+            "rapiddoc_mcq_generator",
+            "rapiddoc_summarizer",
+        )
+    ]
+    api_key = (settings.GEMINI_API_KEY or "").strip()
+    if api_key and api_key not in ("YOUR_GEMINI_API_KEY", "YOUR_GEMINI_API_KEY_HERE"):
+        data.append({
+            "id": settings.GEMINI_MODEL,
+            "object": "model",
+            "created": 0,
+            "owned_by": "google",
+        })
+    return {"object": "list", "data": data}
+
+
 if __name__ == "__main__":
     uvicorn.run("RapidDoc.backend.app.main:app", host=settings.HOST, port=settings.PORT, reload=True)

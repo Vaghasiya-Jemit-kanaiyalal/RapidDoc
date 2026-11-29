@@ -222,12 +222,20 @@ if "!MONGO_RUNNING!"=="0" (
 )
 
 REM --- 11. Free the ports before binding ---
-REM Starting a second copy silently crashes the new process against a port the
-REM old one still holds, which looks like "my changes did not load". Say it out
-REM loud instead.
-for %%P in (8000 5173) do (
-    netstat -ano 2>nul | find /r /c ":%%P .*LISTENING" >nul 2>nul
-    if not errorlevel 1 echo [ports] Port %%P is already in use - stop the old server first.
+REM A previous launcher can leave backend/frontend children holding the ports.
+REM Stop only RapidDoc's own stale processes; report unrelated blockers instead
+REM of launching a second copy that dies with WinError 10013/10048.
+echo.
+echo [ports] Checking for stale RapidDoc servers...
+REM Resolve the root without a trailing backslash: PowerShell treats a trailing
+REM backslash inside quotes as an escaped quote and breaks the -Root argument.
+for %%I in ("%~dp0.") do set "LAUNCH_ROOT=%%~fI"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0backend\tools\stop_stale_servers.ps1" -Root "!LAUNCH_ROOT!"
+if errorlevel 1 (
+    echo [ports] ERROR: a required port is held by another application.
+    echo [ports] Close it, then run this launcher again.
+    pause
+    exit /b 1
 )
 
 REM --- 12. Launch Backend (FastAPI on port 8000) ---

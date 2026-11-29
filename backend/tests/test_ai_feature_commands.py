@@ -55,7 +55,16 @@ def test_study_notes_are_structured_without_a_cloud_model():
 
 
 def test_translation_reports_missing_engine(monkeypatch):
+    """No engine at all -> a clear error, not a silent empty translation.
+
+    Spanish is installed offline locally, so force both engines off to test the
+    failure path itself rather than depending on this machine's Argos packs.
+    """
     monkeypatch.setattr(gemini_service, "_gemini_client", lambda: None)
+    monkeypatch.setattr(gemini_service, "translate_offline", lambda *a, **k: None)
+    monkeypatch.setattr(
+        gemini_service, "is_offline_translation_available", lambda *a, **k: False
+    )
     result = gemini_service.translate_text("Hello world", "Spanish")
 
     assert result["translated_text"] == ""

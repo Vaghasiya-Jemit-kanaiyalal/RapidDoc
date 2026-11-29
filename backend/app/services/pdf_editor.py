@@ -1,4 +1,4 @@
-import fitz  # PyMuPDF
+import pymupdf as fitz  # PyMuPDF (the `fitz` alias is deprecated)
 import io
 import logging
 import math

@@ -178,7 +178,7 @@ def _extract_docx_text(file_path: str) -> str:
 
 def _extract_pdf_text(file_path: str) -> str:
     """Plain text of a PDF, one line per text line (no word-gluing)."""
-    import fitz  # PyMuPDF
+    import pymupdf as fitz  # PyMuPDF (the `fitz` alias is deprecated)
 
     lines = []
     with fitz.open(file_path) as doc:
@@ -621,7 +621,7 @@ def get_document_image_bytes(file_path: str, file_type: str, index: int):
         return None, None
 
     if file_type == "pdf":
-        import fitz
+        import pymupdf as fitz  # PyMuPDF (the `fitz` alias is deprecated)
 
         for idx, xref, mime, _w, _h in _iter_pdf_images(file_path):
             if idx != index:
@@ -640,7 +640,7 @@ def get_page_image_stream(file_path: str, file_type: str, page_num: int):
     """First image on a given page as ``(BytesIO, ext)``, for PPTX embedding."""
     if file_type != "pdf" or page_num < 0:
         return None
-    import fitz
+    import pymupdf as fitz  # PyMuPDF (the `fitz` alias is deprecated)
 
     with fitz.open(file_path) as doc:
         if page_num >= doc.page_count:

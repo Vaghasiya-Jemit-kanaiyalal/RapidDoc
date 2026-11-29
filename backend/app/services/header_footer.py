@@ -28,7 +28,7 @@ import logging
 import re
 from datetime import datetime
 
-import fitz
+import pymupdf as fitz  # PyMuPDF (the `fitz` alias is deprecated)
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn

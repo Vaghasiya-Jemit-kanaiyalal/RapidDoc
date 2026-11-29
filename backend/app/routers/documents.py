@@ -165,7 +165,7 @@ def verify_upload_bytes(content: bytes, ext: str) -> None:
         # same dead end this check exists to prevent. Opening it is lazy, so this
         # costs almost nothing on a real upload.
         try:
-            import fitz
+            import pymupdf as fitz  # PyMuPDF (the `fitz` alias is deprecated)
 
             with fitz.open(stream=content, filetype="pdf") as probe:
                 if probe.page_count < 1:
@@ -281,6 +281,22 @@ def _explicit_text(request) -> str:
             detail="'text' was provided but is empty. Omit it to use the document.",
         )
     return text
+
+
+def _selection_text(request) -> str:
+    """Selected editor text, if any.
+
+    `AICommandRequest.selection` is a plain ``Dict[str, Any]``, not a
+    ``SelectionContext`` model, so attribute access (``selection.text``) raises
+    AttributeError and turns every command issued with an active selection
+    into a 500. Read it as a mapping instead.
+    """
+    selection = request.selection
+    if not selection:
+        return ""
+    if isinstance(selection, dict):
+        return str(selection.get("text") or "").strip()
+    return str(getattr(selection, "text", "") or "").strip()
 
 
 def _unit_text(file_path: str, file_type: str, which) -> str:
@@ -980,6 +996,27 @@ def _backfill_image_count(doc_id: str, storage_path: str, ext: str) -> None:
         )
     except Exception as exc:
         logger.warning("Could not record image count for document %s: %s", doc_id, exc)
+
+
+@router.post("/{doc_id}/open")
+async def mark_document_opened(
+    doc_id: str,
+    current_user: dict = Depends(get_current_user)
+):
+    """Record a best-effort 'document opened' signal from the document list.
+
+    The UI fires this POST when a document is selected. `last_opened_at` is also
+    refreshed when the content is loaded, so a failure here must never block
+    opening the document - it only keeps the log free of a spurious 404.
+    """
+    try:
+        db_conn.get_db().documents.update_one(
+            {"_id": ObjectId(doc_id), "owner_id": current_user["id"]},
+            {"$set": {"last_opened_at": datetime.now().strftime("%Y-%m-%d %H:%M")}},
+        )
+    except Exception as exc:
+        logger.warning("Could not record open time for document %s: %s", doc_id, exc)
+    return {"status": "ok"}
 
 
 @router.get("/{doc_id}/content")
@@ -2616,9 +2653,10 @@ async def ai_command_endpoint(
 
         if action == "rewrite":
             source_text = _explicit_text(request)
-            if not source_text and request.selection and request.selection.text:
-                source_text = request.selection.text
-            source_label = "selected text" if (request.selection and request.selection.text) else ("provided text" if source_text else "whole document")
+            selected_text = _selection_text(request)
+            if not source_text and selected_text:
+                source_text = selected_text
+            source_label = "selected text" if selected_text else ("provided text" if source_text else "whole document")
             if not source_text:
                 source_text = await run_in_threadpool(
                     _document_text, file_path, doc["file_type"]
@@ -2654,11 +2692,12 @@ async def ai_command_endpoint(
 
         if action == "extract_keywords":
             source_text = _explicit_text(request)
-            if not source_text and request.selection and request.selection.text:
-                source_text = request.selection.text
+            selected_text = _selection_text(request)
+            if not source_text and selected_text:
+                source_text = selected_text
             source_label = (
                 "selected text"
-                if (request.selection and request.selection.text)
+                if selected_text
                 else ("provided text" if source_text else "whole document")
             )
             if not source_text:
@@ -2702,11 +2741,12 @@ async def ai_command_endpoint(
 
         if action == "translate":
             source_text = _explicit_text(request)
-            if not source_text and request.selection and request.selection.text:
-                source_text = request.selection.text
+            selected_text = _selection_text(request)
+            if not source_text and selected_text:
+                source_text = selected_text
             source_label = (
                 "selected text"
-                if (request.selection and request.selection.text)
+                if selected_text
                 else ("provided text" if source_text else "whole document")
             )
             if not source_text:
@@ -2748,8 +2788,9 @@ async def ai_command_endpoint(
 
         if action == "qa_extract":
             source_text = _explicit_text(request)
-            if not source_text and request.selection and request.selection.text:
-                source_text = request.selection.text
+            selected_text = _selection_text(request)
+            if not source_text and selected_text:
+                source_text = selected_text
             if not source_text:
                 source_text = await run_in_threadpool(
                     _document_text, file_path, doc["file_type"]
@@ -2908,7 +2949,7 @@ async def ai_command_endpoint(
             detail=str(e)
         )
     except Exception as e:
-        logger.error("Error in AI command endpoint: %s", e)
+        logger.exception("Error in AI command endpoint: %s", e)
         raise HTTPException(status_code=500, detail="Internal server error while processing the AI command.")
 
 

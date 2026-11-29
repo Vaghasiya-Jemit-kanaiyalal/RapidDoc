@@ -28,6 +28,7 @@ Generation:
 import json
 import logging
 import re
+import warnings
 
 from RapidDoc.backend.app.config import settings
 from RapidDoc.backend.app.services.local_models import (
@@ -877,19 +878,51 @@ def _normalize_instruction(instruction: str) -> str:
     return instruction or "Improve the text"
 
 
+def _is_quota_error(exc: Exception) -> bool:
+    """True for the provider's free-tier 429 / quota / rate-limit responses."""
+    message = str(exc).lower()
+    return any(marker in message for marker in (
+        "429", "quota", "rate limit", "rate_limit", "resource_exhausted",
+        "too many requests",
+    ))
+
+
+def _log_gemini_failure(operation: str, exc: Exception) -> None:
+    """Gemini is optional: a free-tier quota error is an expected fallback,
+    not a backend failure. Keep it to one short line instead of logging the
+    provider's multi-paragraph quota payload as an ERROR with traceback.
+    """
+    if _is_quota_error(exc):
+        logger.warning(
+            "Gemini %s skipped: API quota/rate limit reached; using local fallback.",
+            operation,
+        )
+    else:
+        logger.error("Gemini %s failed: %s", operation, exc)
+
+
 def _gemini_client():
     api_key = (settings.GEMINI_API_KEY or "").strip()
     if not api_key or api_key in ("YOUR_GEMINI_API_KEY", "YOUR_GEMINI_API_KEY_HERE"):
         return None
     try:
-        import google.generativeai as genai
+        # The installed SDK still emits a FutureWarning on every import. The
+        # project is pinned to it, so silence only that warning here rather
+        # than flooding the backend log on every AI request.
+        with warnings.catch_warnings():
+            warnings.filterwarnings(
+                "ignore",
+                message="All support for the `google.generativeai` package.*",
+                category=FutureWarning,
+            )
+            import google.generativeai as genai
         genai.configure(api_key=api_key)
         return genai.GenerativeModel(
             settings.GEMINI_MODEL,
             generation_config={"temperature": 0.0},
         )
     except Exception as exc:
-        logger.error("Gemini client setup failed: %s", exc)
+        _log_gemini_failure("client setup", exc)
         return None
 
 
@@ -931,7 +964,7 @@ def _understand_with_gemini(
             return intent
         logger.warning("Gemini returned unexpected intent for '%s': %s", prompt, intent)
     except Exception as exc:
-        logger.error("Gemini command understanding failed, falling back to rules: %s", exc)
+        _log_gemini_failure("command understanding", exc)
     return None
 
 
@@ -947,7 +980,7 @@ def _rewrite_with_gemini(instruction: str, text: str):
         rewritten = (m.text or "").strip()
         return rewritten or None
     except Exception as exc:
-        logger.error("Gemini text rewrite failed: %s", exc)
+        _log_gemini_failure("text rewrite", exc)
         return None
 
 
@@ -1197,8 +1230,10 @@ def describe_image_with_gemini(image_bytes: bytes, prompt: str = "Describe this 
         resp = model.generate_content([f"{prompt}\nIf this image contains diagrams, charts, tables or text, explain and transcribe them.", img])
         return (resp.text or "").strip() or "No description could be generated."
     except Exception as exc:
-        logger.error("Error in describe_image_with_gemini: %s", exc)
-        return f"Unable to analyze image: {str(exc)}"
+        _log_gemini_failure("image description", exc)
+        # Do not leak the provider's raw multi-paragraph error to the UI.
+        detail = "AI provider quota reached" if _is_quota_error(exc) else str(exc)
+        return f"Unable to analyze image: {detail}"
 
 
 def answer_or_extract_with_gemini(text: str, query: str) -> str:
@@ -1217,8 +1252,9 @@ def answer_or_extract_with_gemini(text: str, query: str) -> str:
         resp = model.generate_content(prompt)
         return (resp.text or "").strip() or "No information found."
     except Exception as exc:
-        logger.error("Error in answer_or_extract_with_gemini: %s", exc)
-        return f"Unable to analyze document: {str(exc)}"
+        _log_gemini_failure("document Q&A", exc)
+        detail = "AI provider quota reached" if _is_quota_error(exc) else str(exc)
+        return f"Unable to analyze document: {detail}"
 
 
 
@@ -1513,7 +1549,7 @@ def _summarize_with_gemini(text: str, max_tokens=None):
         summary = (m.text or "").strip()
         return summary or None
     except Exception as exc:
-        logger.error("Gemini summarization failed: %s", exc)
+        _log_gemini_failure("summarization", exc)
         return None
 
 
@@ -1932,7 +1968,8 @@ def _questions_to_gemini(text: str, count: int):
             if parsed and parsed.get("valid"):
                 out.append(parsed)
         except Exception as exc:
-            logger.error("Gemini MCQ generation failed: %s", exc)
+            _log_gemini_failure("MCQ generation", exc)
+            # A quota error will repeat for every remaining question; stop now.
             break
     return out or None
 
@@ -2090,8 +2127,8 @@ def generate_mcqs(text: str, count: int = 5) -> dict:
     if len(questions) < count:
         try:
             gemini_questions = _questions_to_gemini(text, count - len(questions)) or []
-        except Exception:
-            logger.exception("Gemini MCQ generation failed.")
+        except Exception as exc:
+            _log_gemini_failure("MCQ generation", exc)
             gemini_questions = []
         for q in gemini_questions:
             if len(questions) >= count:

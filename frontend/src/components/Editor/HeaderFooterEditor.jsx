@@ -486,7 +486,7 @@ export const HeaderFooterEditor = ({
   return (
     <div className="fixed inset-0 z-[70] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 sm:p-6 overflow-y-auto">
       <div className="bg-white rounded-3xl shadow-2xl w-full max-w-2xl overflow-hidden border border-slate-100 flex flex-col max-h-[90vh] animate-in fade-in zoom-in-95 duration-200">
-        <div className="bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-700 px-6 py-4 flex items-center justify-between text-white shrink-0">
+        <div className="bg-gradient-to-r from-brand-500 via-brand-600 to-brand-700 px-6 py-4 flex items-center justify-between text-white shrink-0">
           <div className="flex items-center gap-3">
             <div className="p-2.5 bg-white/15 rounded-2xl backdrop-blur-md">
               <FileSignature className="w-5 h-5 text-blue-100" />
@@ -631,7 +631,7 @@ export const HeaderFooterEditor = ({
 
           {initialSection !== 'header' &&
             renderZone(
-              'footer', footer, footerAlign, setFooterAlign, 'bg-indigo-600',
+              'footer', footer, footerAlign, setFooterAlign, 'bg-brand-600',
               'Enter footer text to appear at the bottom of every page...'
             )}
 
@@ -711,7 +711,7 @@ export const HeaderFooterEditor = ({
             <button
               type="submit"
               disabled={saving}
-              className="px-6 py-2.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-bold rounded-xl text-xs flex items-center gap-2 shadow-lg shadow-blue-500/20 transition hover:scale-[1.01] active:scale-[0.99] disabled:opacity-50"
+              className="px-6 py-2.5 bg-brand-600 hover:bg-brand-700 text-white font-bold rounded-xl text-xs flex items-center gap-2 shadow-lg shadow-brand-500/20 transition hover:scale-[1.01] active:scale-[0.99] disabled:opacity-50"
             >
               {saving ? (
                 <>

@@ -90,8 +90,8 @@ export const ResumeEditingSection = ({ documents = [], onSelectDocument }) => {
                   <Clock className="h-3 w-3 text-slate-400" />
                   {recentDocument.last_opened_at ? 'Opened' : 'Edited'} {lastEdited}
                 </span>
-                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-100">
-                  <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-brand-50 text-brand-700 border border-brand-100">
+                  <span className="h-1.5 w-1.5 rounded-full bg-brand-600" />
                   {recentDocument.pipeline_status || 'In Progress'}
                 </span>
               </div>
@@ -100,7 +100,7 @@ export const ResumeEditingSection = ({ documents = [], onSelectDocument }) => {
             <button
               type="button"
               onClick={() => onSelectDocument(recentDocument)}
-              className="flex-shrink-0 flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-brand-600 to-indigo-600 px-5 py-2.5 text-sm font-extrabold text-white shadow-soft-blue transition hover:from-brand-500 hover:to-indigo-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 focus-visible:ring-offset-2"
+              className="flex-shrink-0 flex items-center justify-center gap-2 rounded-xl bg-brand-600 hover:bg-brand-700 px-5 py-2.5 text-sm font-extrabold text-white shadow-soft-blue transition focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 focus-visible:ring-offset-2 cursor-pointer"
             >
               <Play className="h-4 w-4 fill-current" />
               <span className="hidden sm:inline">Continue editing</span>

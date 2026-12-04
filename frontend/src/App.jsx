@@ -24,7 +24,8 @@ import {
   BarChart2, Star, FileEdit, Brain, Lightbulb, Download, Upload, Zap, CheckCircle2,
   Shield, Globe, Search, Replace, Palette, Languages, BookOpen, HelpCircle,
   CreditCard, ExternalLink, MessageCircle, Globe as GlobeIcon, Mail, ChevronRight, Users, Clock,
-  Target, Layers, MousePointerClick, Trash2, AlertCircle, FolderOpen, Activity
+  Target, Layers, MousePointerClick, Trash2, AlertCircle, FolderOpen, Activity,
+  PanelLeftClose, PanelLeftOpen, LayoutGrid, FilePlus2, X, Menu
 } from 'lucide-react';
 
 /* ─── Scroll Reveal Wrapper ─── */
@@ -142,7 +143,7 @@ const LandingPage = ({ onNavigate }) => {
   const aiCapabilities = [
     { icon: Search, label: 'Find & Replace', desc: 'Smart find-and-replace across entire documents, including table cells. Case-sensitive matching with full report of changes made.', color: 'text-blue-600', bg: 'bg-blue-50', border: 'border-blue-100' },
     { icon: Brain, label: 'Summarization', desc: 'Generate concise, intelligent summaries of any document. Perfect for research papers, reports, and lengthy contracts.', color: 'text-purple-600', bg: 'bg-purple-50', border: 'border-purple-100' },
-    { icon: Languages, label: 'Translation', desc: 'Translate documents across multiple languages while preserving formatting, structure, and document integrity.', color: 'text-emerald-600', bg: 'bg-emerald-50', border: 'border-emerald-100' },
+    { icon: Languages, label: 'Translation', desc: 'Translate documents across multiple languages while preserving formatting, structure, and document integrity.', color: 'text-slate-400', bg: 'bg-slate-100', border: 'border-slate-200', disabled: true },
     { icon: BookOpen, label: 'Study Notes', desc: 'Automatically generate structured study notes, flashcards, and key takeaways from academic documents.', color: 'text-amber-600', bg: 'bg-amber-50', border: 'border-amber-100' },
     { icon: HelpCircle, label: 'MCQ Generation', desc: 'Create multiple-choice questions from document content — ideal for educators, trainers, and self-study preparation.', color: 'text-rose-600', bg: 'bg-rose-50', border: 'border-rose-100' },
     { icon: Target, label: 'Keyword Extraction', desc: 'Extract critical keywords, phrases, and entities from your documents for indexing, tagging, and quick reference.', color: 'text-indigo-600', bg: 'bg-indigo-50', border: 'border-indigo-100' },
@@ -249,7 +250,7 @@ const LandingPage = ({ onNavigate }) => {
             {user ? (
               <button
                 onClick={() => onNavigate('dashboard')}
-                className="h-[44px] px-6 rounded-xl bg-gradient-to-r from-brand-600 via-indigo-600 to-brand-700 hover:from-brand-500 hover:to-brand-600 text-white font-extrabold text-sm shadow-[0_4px_16px_rgba(54,92,255,0.35)] hover:shadow-[0_6px_22px_rgba(54,92,255,0.48)] hover:scale-[1.02] active:scale-[0.98] transition-all duration-200 cursor-pointer flex items-center gap-2"
+                className="h-[44px] px-6 rounded-xl bg-gradient-to-r from-brand-500 via-brand-600 to-brand-700 hover:from-brand-600 hover:to-brand-700 text-white font-extrabold text-sm shadow-[0_4px_16px_rgba(54,92,255,0.35)] hover:shadow-[0_6px_22px_rgba(54,92,255,0.48)] hover:scale-[1.02] active:scale-[0.98] transition-all duration-200 cursor-pointer flex items-center gap-2"
               >
                 <span>Dashboard</span>
                 <ArrowRight className="w-4 h-4 text-white/90" />
@@ -264,7 +265,7 @@ const LandingPage = ({ onNavigate }) => {
                 </button>
                 <button
                   onClick={() => onNavigate('register')}
-                  className="group h-[44px] px-6 rounded-xl bg-gradient-to-r from-brand-600 via-indigo-600 to-brand-700 hover:from-brand-500 hover:to-brand-600 text-white font-extrabold text-sm shadow-[0_4px_16px_rgba(54,92,255,0.35)] hover:shadow-[0_6px_22px_rgba(54,92,255,0.48)] hover:scale-[1.03] active:scale-[0.98] transition-all duration-200 cursor-pointer flex items-center gap-2"
+                  className="group h-[44px] px-6 rounded-xl bg-gradient-to-r from-brand-500 via-brand-600 to-brand-700 hover:from-brand-600 hover:to-brand-700 text-white font-extrabold text-sm shadow-[0_4px_16px_rgba(54,92,255,0.35)] hover:shadow-[0_6px_22px_rgba(54,92,255,0.48)] hover:scale-[1.03] active:scale-[0.98] transition-all duration-200 cursor-pointer flex items-center gap-2"
                 >
                   <span>Get Started</span>
                   <ArrowRight className="w-4 h-4 text-white/90 group-hover:translate-x-0.5 transition-transform" />
@@ -334,7 +335,7 @@ const LandingPage = ({ onNavigate }) => {
               whileHover={{ scale: 1.02 }}
               whileTap={{ scale: 0.98 }}
               onClick={() => onNavigate(user ? 'dashboard' : 'register')}
-              className="group relative overflow-hidden h-[50px] w-full px-6 rounded-2xl bg-gradient-to-r from-brand-600 via-indigo-600 to-brand-700 hover:from-brand-500 hover:to-brand-600 text-white font-extrabold text-sm sm:text-base shadow-[0_8px_25px_rgba(54,92,255,0.4)] hover:shadow-[0_12px_30px_rgba(54,92,255,0.5)] transition-all flex items-center justify-center gap-2.5 cursor-pointer"
+              className="group relative overflow-hidden h-[50px] w-full px-6 rounded-2xl bg-gradient-to-r from-brand-500 via-brand-600 to-brand-700 hover:from-brand-600 hover:to-brand-700 text-white font-extrabold text-sm sm:text-base shadow-[0_8px_25px_rgba(54,92,255,0.4)] hover:shadow-[0_12px_30px_rgba(54,92,255,0.5)] transition-all flex items-center justify-center gap-2.5 cursor-pointer"
             >
               <div className="absolute inset-0 -translate-x-full group-hover:translate-x-full transition-transform duration-1000 bg-gradient-to-r from-transparent via-white/25 to-transparent pointer-events-none" />
               <Sparkles className="w-4 h-4 text-brand-200" />
@@ -525,22 +526,33 @@ const LandingPage = ({ onNavigate }) => {
 
           {/* AI Tabs */}
           <ScrollReveal delay={0.1}>
-            <div className="bg-white/80 backdrop-blur-md rounded-3xl border border-white/80 shadow-floating overflow-hidden">
+            <div className="bg-white/80 backdrop-blur-md rounded-3xl border border-white/80 shadow-floating overflow-visible">
               {/* Tab Navigation */}
-              <div className="flex flex-wrap border-b border-borderline/40 px-4 pt-4 gap-1">
+              <div className="flex flex-wrap border-b border-borderline/40 px-4 pt-4 gap-1.5">
                 {aiCapabilities.map((cap, index) => (
-                  <button
-                    key={cap.label}
-                    onClick={() => setActiveAiTab(index)}
-                    className={`flex items-center gap-2 px-4 py-3 rounded-t-xl text-sm font-semibold transition-all duration-300 ${
-                      activeAiTab === index
-                        ? 'bg-brand-50 text-brand-600 border border-borderline/60 border-b-white -mb-px'
-                        : 'text-secondary hover:text-ink hover:bg-slate-50'
-                    }`}
-                  >
-                    <cap.icon className="w-4 h-4" />
-                    <span className="hidden sm:inline">{cap.label}</span>
-                  </button>
+                  <div key={cap.label} className="relative group/future">
+                    {cap.disabled && (
+                      <span className="pointer-events-none absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 px-2.5 py-1 rounded-lg bg-brand-600 text-white text-[11px] font-bold whitespace-nowrap shadow-md opacity-0 group-hover/future:opacity-100 transition-opacity z-30">
+                        Future Work
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      disabled={cap.disabled}
+                      onClick={cap.disabled ? undefined : () => setActiveAiTab(index)}
+                      title={cap.disabled ? 'Future Work' : cap.label}
+                      className={`flex items-center gap-2 px-4 py-3 rounded-t-xl text-sm font-semibold transition-all duration-300 ${
+                        cap.disabled
+                          ? 'text-slate-400 border border-b-0 border-dotted border-slate-300 bg-slate-50/70 cursor-not-allowed'
+                          : activeAiTab === index
+                          ? 'bg-brand-50 text-brand-600 border border-borderline/60 border-b-white -mb-px cursor-pointer'
+                          : 'text-secondary hover:text-ink hover:bg-slate-50 cursor-pointer'
+                      }`}
+                    >
+                      <cap.icon className="w-4 h-4" />
+                      <span className="hidden sm:inline">{cap.label}</span>
+                    </button>
+                  </div>
                 ))}
               </div>
 
@@ -791,6 +803,22 @@ const Dashboard = ({ token, user, onLogout, onSelectDocument, onHome, onNavigate
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'in_progress' | 'finalized'
   const [fileFilter, setFileFilter] = useState('all'); // 'all' | 'pdf' | 'docx'
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const searchInputRef = useRef(null);
+  const moreMenuRef = useRef(null);
+
+  useEffect(() => {
+    if (!moreMenuOpen) return undefined;
+    const handleOutside = (e) => {
+      if (moreMenuRef.current && !moreMenuRef.current.contains(e.target)) {
+        setMoreMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [moreMenuOpen]);
 
   const fetchDocuments = async () => {
     try {
@@ -877,7 +905,7 @@ const Dashboard = ({ token, user, onLogout, onSelectDocument, onHome, onNavigate
       label: 'In Progress',
       value: activePipelines.length,
       icon: Activity,
-      iconClass: 'bg-amber-50 text-amber-600 border-amber-100',
+      iconClass: 'bg-blue-50 text-blue-600 border-blue-100',
       valueClass: 'text-slate-900',
     },
     {
@@ -889,125 +917,399 @@ const Dashboard = ({ token, user, onLogout, onSelectDocument, onHome, onNavigate
     },
   ];
 
+  const sidebarViews = [
+    { id: 'all', label: 'All Documents', count: documents.length, icon: FolderOpen },
+    { id: 'in_progress', label: 'In Progress', count: activePipelines.length, icon: Activity },
+    { id: 'finalized', label: 'Finalized', count: finalizedCount, icon: CheckCircle2 },
+  ];
+
+  const moreMenuItems = [
+    { label: 'Help & Support', icon: HelpCircle, onClick: () => { setMoreMenuOpen(false); setMobileSidebarOpen(false); onNavigate && onNavigate('help'); } },
+    { label: 'Privacy Policy', icon: Shield, onClick: () => { setMoreMenuOpen(false); setMobileSidebarOpen(false); onNavigate && onNavigate('privacy'); } },
+    { label: 'Terms of Service', icon: FileText, onClick: () => { setMoreMenuOpen(false); setMobileSidebarOpen(false); onNavigate && onNavigate('terms'); } },
+    { label: 'Cookie Policy', icon: Globe, onClick: () => { setMoreMenuOpen(false); setMobileSidebarOpen(false); onNavigate && onNavigate('cookies'); } },
+    { label: 'Landing Page', icon: Home, onClick: () => { setMoreMenuOpen(false); setMobileSidebarOpen(false); onHome(); } },
+  ];
+
+  const triggerUploadFromSidebar = () => {
+    setMobileSidebarOpen(false);
+    const input = document.getElementById('file-upload');
+    if (input) {
+      input.click();
+    }
+  };
+
+  const focusSearchFromSidebar = () => {
+    setMobileSidebarOpen(false);
+    searchInputRef.current?.focus();
+    searchInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  };
+
   return (
     <div className="min-h-screen bg-slate-50 flex text-slate-900 font-sans">
-      {/* Left Enterprise Workspace Sidebar (Desktop) */}
-      <aside className="hidden lg:flex w-64 shrink-0 flex-col bg-white border-r border-slate-200 sticky top-0 h-screen">
-        <div className="h-[68px] px-5 border-b border-slate-100 flex items-center justify-between">
-          <button
-            type="button"
-            onClick={onHome}
-            className="flex items-center gap-2.5 group cursor-pointer"
-          >
-            <img src={loadingEffect} alt="RapidDoc Logo" className="w-9 h-9 object-contain" />
-            <div className="text-left">
-              <span className="text-lg font-black tracking-tight text-slate-900 block leading-none">
-                Rapid<span className="text-brand-600">Doc</span>
-              </span>
-              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                AI Studio
-              </span>
-            </div>
-          </button>
+      {/* Desktop Collapsible Sidebar (Expanded Menu <-> Icon-Only Rail) */}
+      <aside
+        className={`hidden lg:flex shrink-0 flex-col bg-white border-r border-slate-200 sticky top-0 h-screen z-40 transition-all duration-300 ease-in-out ${
+          sidebarCollapsed ? 'w-[74px]' : 'w-64'
+        }`}
+      >
+        {/* Top Row: Brand + Quick Collapse/Expand Toggle */}
+        <div
+          className={`h-[68px] border-b border-slate-100 flex items-center shrink-0 ${
+            sidebarCollapsed ? 'justify-center px-2' : 'justify-between px-4'
+          }`}
+        >
+          {sidebarCollapsed ? (
+            <button
+              type="button"
+              onClick={() => setSidebarCollapsed(false)}
+              title="Expand sidebar"
+              className="group relative w-11 h-11 rounded-xl flex items-center justify-center hover:bg-blue-50 transition cursor-pointer"
+            >
+              <img
+                src={loadingEffect}
+                alt="RapidDoc Logo"
+                className="w-8 h-8 object-contain transition-opacity duration-150 group-hover:opacity-0"
+              />
+              <PanelLeftOpen className="w-5 h-5 text-brand-600 absolute opacity-0 group-hover:opacity-100 transition-opacity duration-150" />
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={onHome}
+                className="flex items-center gap-2.5 group cursor-pointer min-w-0"
+                title="Go to Landing Page"
+              >
+                <img src={loadingEffect} alt="RapidDoc Logo" className="w-9 h-9 object-contain shrink-0" />
+                <div className="text-left min-w-0">
+                  <span className="text-lg font-black tracking-tight text-slate-900 block leading-none">
+                    Rapid<span className="text-brand-600">Doc</span>
+                  </span>
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    AI Studio
+                  </span>
+                </div>
+              </button>
+
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={focusSearchFromSidebar}
+                  title="Search documents"
+                  className="p-2 rounded-xl text-slate-500 hover:text-brand-600 hover:bg-blue-50 transition cursor-pointer"
+                >
+                  <Search className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMoreMenuOpen(false);
+                    setSidebarCollapsed(true);
+                  }}
+                  title="Collapse to icon bar"
+                  className="p-2 rounded-xl text-slate-500 hover:text-brand-600 hover:bg-blue-50 transition cursor-pointer"
+                >
+                  <PanelLeftClose className="w-4 h-4" />
+                </button>
+              </div>
+            </>
+          )}
         </div>
 
-        <nav className="flex-1 p-3.5 space-y-6 overflow-y-auto">
-          <div>
-            <p className="px-3 mb-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-              Library Views
-            </p>
-            <div className="space-y-1">
-              {[
-                { id: 'all', label: 'All Documents', count: documents.length, icon: FolderOpen },
-                { id: 'in_progress', label: 'In Progress', count: activePipelines.length, icon: Activity },
-                { id: 'finalized', label: 'Finalized', count: finalizedCount, icon: CheckCircle2 },
-              ].map(({ id, label, count, icon: Icon }) => (
+        {/* Scrollable Primary Navigation Items */}
+        <nav className={`flex-1 py-3.5 space-y-1.5 overflow-y-auto overflow-x-hidden ${sidebarCollapsed ? 'px-2.5' : 'px-3'}`}>
+          {/* Primary Action: Upload Document */}
+          <button
+            type="button"
+            onClick={triggerUploadFromSidebar}
+            title="New Document Upload"
+            className={`w-full flex items-center transition cursor-pointer ${
+              sidebarCollapsed
+                ? 'justify-center h-11 rounded-xl bg-brand-50 text-brand-600 border border-brand-100 hover:bg-brand-600 hover:text-white'
+                : 'gap-3 px-3 py-2.5 rounded-xl bg-brand-50 text-brand-700 border border-brand-100 hover:bg-brand-100/80 text-xs font-bold'
+            }`}
+          >
+            <FilePlus2 className="w-[18px] h-[18px] shrink-0" />
+            {!sidebarCollapsed && <span>New Document</span>}
+          </button>
+
+          {/* Search Icon Row in Collapsed Mode */}
+          {sidebarCollapsed && (
+            <button
+              type="button"
+              onClick={focusSearchFromSidebar}
+              title="Search Documents"
+              className="w-full h-11 rounded-xl flex items-center justify-center text-slate-600 hover:bg-blue-50 hover:text-brand-600 transition cursor-pointer"
+            >
+              <Search className="w-[18px] h-[18px] shrink-0" />
+            </button>
+          )}
+
+          <div className={sidebarCollapsed ? 'pt-1 border-t border-slate-100 space-y-1.5' : 'pt-4 space-y-1'}>
+            {!sidebarCollapsed && (
+              <p className="px-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                Library Views
+              </p>
+            )}
+            {sidebarViews.map(({ id, label, count, icon: Icon }) => {
+              const active = statusFilter === id;
+              return (
                 <button
                   key={id}
                   type="button"
                   onClick={() => setStatusFilter(id)}
-                  className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
-                    statusFilter === id
-                      ? 'bg-brand-50 text-brand-700 border border-brand-100'
-                      : 'text-slate-600 hover:bg-slate-100/80 hover:text-slate-900 border border-transparent'
+                  title={sidebarCollapsed ? `${label} (${count})` : label}
+                  className={`w-full flex items-center transition cursor-pointer ${
+                    sidebarCollapsed
+                      ? `justify-center h-11 rounded-xl ${
+                          active
+                            ? 'bg-brand-600 text-white shadow-xs'
+                            : 'text-slate-600 hover:bg-blue-50 hover:text-brand-600'
+                        }`
+                      : `justify-between px-3 py-2.5 rounded-xl text-xs font-bold border ${
+                          active
+                            ? 'bg-brand-50 text-brand-700 border-brand-100'
+                            : 'text-slate-600 hover:bg-slate-100/80 hover:text-slate-900 border-transparent'
+                        }`
                   }`}
                 >
-                  <span className="flex items-center gap-2.5">
-                    <Icon className="w-4 h-4 shrink-0" />
-                    <span>{label}</span>
+                  <span className={`flex items-center ${sidebarCollapsed ? '' : 'gap-2.5 min-w-0'}`}>
+                    <Icon className="w-[18px] h-[18px] shrink-0" />
+                    {!sidebarCollapsed && <span className="truncate">{label}</span>}
                   </span>
-                  <span className={`px-2 py-0.5 rounded-full text-[10px] tabular-nums ${
-                    statusFilter === id ? 'bg-brand-600 text-white' : 'bg-slate-100 text-slate-500'
-                  }`}>
-                    {count}
-                  </span>
+                  {!sidebarCollapsed && (
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] tabular-nums ${
+                        active ? 'bg-brand-600 text-white' : 'bg-slate-100 text-slate-500'
+                      }`}
+                    >
+                      {count}
+                    </span>
+                  )}
                 </button>
-              ))}
-            </div>
-          </div>
-
-          <div>
-            <p className="px-3 mb-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-              Resources
-            </p>
-            <div className="space-y-1">
-              <button
-                type="button"
-                onClick={() => onNavigate && onNavigate('help')}
-                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100/80 hover:text-slate-900 transition cursor-pointer"
-              >
-                <HelpCircle className="w-4 h-4 text-slate-400" />
-                <span>Help &amp; Support</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigate && onNavigate('privacy')}
-                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100/80 hover:text-slate-900 transition cursor-pointer"
-              >
-                <Shield className="w-4 h-4 text-slate-400" />
-                <span>Privacy &amp; Legal</span>
-              </button>
-              <button
-                type="button"
-                onClick={onHome}
-                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100/80 hover:text-slate-900 transition cursor-pointer"
-              >
-                <Home className="w-4 h-4 text-slate-400" />
-                <span>Back to Landing Page</span>
-              </button>
-            </div>
+              );
+            })}
           </div>
         </nav>
 
+        {/* Bottom "More" Flyout Menu + Collapse Rail Toggle */}
+        <div ref={moreMenuRef} className={`relative border-t border-slate-100 py-2.5 ${sidebarCollapsed ? 'px-2.5' : 'px-3'}`}>
+          <button
+            type="button"
+            onClick={() => setMoreMenuOpen((prev) => !prev)}
+            title="More options (Help, Legal, Home)"
+            className={`w-full flex items-center transition cursor-pointer ${
+              sidebarCollapsed
+                ? `justify-center h-11 rounded-xl ${
+                    moreMenuOpen
+                      ? 'bg-brand-50 text-brand-600 border border-brand-100'
+                      : 'text-slate-600 hover:bg-blue-50 hover:text-brand-600'
+                  }`
+                : `justify-between px-3 py-2.5 rounded-xl text-xs font-bold ${
+                    moreMenuOpen
+                      ? 'bg-brand-50 text-brand-700 border border-brand-100'
+                      : 'text-slate-600 hover:bg-slate-100/80 hover:text-slate-900 border border-transparent'
+                  }`
+            }`}
+          >
+            <span className={`flex items-center ${sidebarCollapsed ? '' : 'gap-2.5'}`}>
+              <LayoutGrid className="w-[18px] h-[18px] shrink-0" />
+              {!sidebarCollapsed && <span>More</span>}
+            </span>
+            {!sidebarCollapsed && (
+              <ChevronRight className={`w-4 h-4 text-slate-400 transition-transform ${moreMenuOpen ? 'rotate-90 text-brand-600' : ''}`} />
+            )}
+          </button>
+
+          {/* Flyout Popover Card (matches ChatGPT "More -> Maps" floating submenu) */}
+          <AnimatePresence>
+            {moreMenuOpen && (
+              <motion.div
+                initial={{ opacity: 0, x: -6, scale: 0.97 }}
+                animate={{ opacity: 1, x: 0, scale: 1 }}
+                exit={{ opacity: 0, x: -6, scale: 0.97 }}
+                transition={{ duration: 0.15 }}
+                className="absolute left-full bottom-2 ml-2.5 w-56 bg-white rounded-2xl border border-slate-200 shadow-floating p-2 z-50 space-y-1"
+              >
+                <p className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  Resources &amp; Pages
+                </p>
+                {moreMenuItems.map(({ label, icon: ItemIcon, onClick }) => (
+                  <button
+                    key={label}
+                    type="button"
+                    onClick={onClick}
+                    className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-semibold text-slate-700 hover:bg-blue-50 hover:text-brand-700 transition text-left cursor-pointer"
+                  >
+                    <ItemIcon className="w-4 h-4 text-brand-600 shrink-0" />
+                    <span>{label}</span>
+                  </button>
+                ))}
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+
         {/* Account Footer */}
-        <div className="p-3.5 border-t border-slate-100 bg-slate-50/60">
-          <div className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-white border border-slate-200/80">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-8 h-8 rounded-lg bg-brand-600 text-white text-xs font-extrabold flex items-center justify-center shrink-0">
+        <div className={`border-t border-slate-100 bg-slate-50/70 ${sidebarCollapsed ? 'p-2.5 flex flex-col items-center gap-2' : 'p-3.5'}`}>
+          {sidebarCollapsed ? (
+            <>
+              <button
+                type="button"
+                onClick={() => setSidebarCollapsed(false)}
+                title={`${user?.name || 'Workspace User'} — Click to expand sidebar`}
+                className="w-10 h-10 rounded-xl bg-brand-600 text-white text-xs font-extrabold flex items-center justify-center shadow-xs hover:bg-brand-700 transition cursor-pointer"
+              >
                 {userInitials}
+              </button>
+              <button
+                type="button"
+                onClick={onLogout}
+                title="Sign out"
+                className="w-10 h-9 rounded-xl text-slate-500 hover:text-red-600 hover:bg-red-50 flex items-center justify-center transition cursor-pointer"
+              >
+                <LogOut className="w-4 h-4" />
+              </button>
+            </>
+          ) : (
+            <div className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-white border border-slate-200/80">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-lg bg-brand-600 text-white text-xs font-extrabold flex items-center justify-center shrink-0">
+                  {userInitials}
+                </div>
+                <div className="min-w-0 text-left">
+                  <p className="text-xs font-bold text-slate-900 truncate">{user ? user.name : 'Workspace User'}</p>
+                  <p className="text-[10px] text-slate-400 truncate">{user?.email || 'Active Session'}</p>
+                </div>
               </div>
-              <div className="min-w-0 text-left">
-                <p className="text-xs font-bold text-slate-900 truncate">{user ? user.name : 'Workspace User'}</p>
-                <p className="text-[10px] text-slate-400 truncate">{user?.email || 'Active Session'}</p>
-              </div>
+              <button
+                type="button"
+                onClick={onLogout}
+                className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition cursor-pointer shrink-0"
+                title="Sign out"
+              >
+                <LogOut className="w-4 h-4" />
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={onLogout}
-              className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition cursor-pointer shrink-0"
-              title="Sign out"
-            >
-              <LogOut className="w-4 h-4" />
-            </button>
-          </div>
+          )}
         </div>
       </aside>
+
+      {/* Mobile Slide-Over Sidebar Drawer */}
+      <AnimatePresence>
+        {mobileSidebarOpen && (
+          <div className="fixed inset-0 z-50 lg:hidden flex">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setMobileSidebarOpen(false)}
+              className="fixed inset-0 bg-slate-900/35 backdrop-blur-xs"
+            />
+            <motion.aside
+              initial={{ x: -280 }}
+              animate={{ x: 0 }}
+              exit={{ x: -280 }}
+              transition={{ type: 'spring', stiffness: 360, damping: 32 }}
+              className="relative w-72 max-w-[82vw] h-full bg-white border-r border-slate-200 flex flex-col z-10 shadow-2xl"
+            >
+              <div className="h-[68px] px-4 border-b border-slate-100 flex items-center justify-between">
+                <button
+                  type="button"
+                  onClick={() => { setMobileSidebarOpen(false); onHome(); }}
+                  className="flex items-center gap-2.5 cursor-pointer"
+                >
+                  <img src={loadingEffect} alt="RapidDoc Logo" className="w-9 h-9 object-contain" />
+                  <span className="text-lg font-black tracking-tight text-slate-900">
+                    Rapid<span className="text-brand-600">Doc</span>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMobileSidebarOpen(false)}
+                  className="p-2 rounded-xl text-slate-500 hover:bg-slate-100 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="flex-1 p-3.5 space-y-5 overflow-y-auto">
+                <button
+                  type="button"
+                  onClick={triggerUploadFromSidebar}
+                  className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl bg-brand-600 text-white text-xs font-bold shadow-xs cursor-pointer"
+                >
+                  <FilePlus2 className="w-4 h-4" />
+                  <span>New Document</span>
+                </button>
+                <div className="space-y-1">
+                  <p className="px-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Library Views
+                  </p>
+                  {sidebarViews.map(({ id, label, count, icon: Icon }) => (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => { setStatusFilter(id); setMobileSidebarOpen(false); }}
+                      className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-bold border cursor-pointer ${
+                        statusFilter === id
+                          ? 'bg-brand-50 text-brand-700 border-brand-100'
+                          : 'text-slate-600 border-transparent hover:bg-slate-100'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5">
+                        <Icon className="w-4 h-4" />
+                        <span>{label}</span>
+                      </span>
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] ${statusFilter === id ? 'bg-brand-600 text-white' : 'bg-slate-100 text-slate-500'}`}>
+                        {count}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+                <div className="space-y-1 pt-2 border-t border-slate-100">
+                  <p className="px-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    More
+                  </p>
+                  {moreMenuItems.map(({ label, icon: ItemIcon, onClick }) => (
+                    <button
+                      key={label}
+                      type="button"
+                      onClick={onClick}
+                      className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-blue-50 hover:text-brand-700 cursor-pointer"
+                    >
+                      <ItemIcon className="w-4 h-4 text-brand-600" />
+                      <span>{label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </motion.aside>
+          </div>
+        )}
+      </AnimatePresence>
 
       {/* Main Content Shell */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Top Utility Header */}
         <header className="h-[68px] bg-white border-b border-slate-200 px-4 sm:px-8 flex items-center justify-between gap-4 sticky top-0 z-30">
           <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileSidebarOpen(true)}
+              className="lg:hidden p-2 rounded-xl bg-slate-50 border border-slate-200 text-slate-700 hover:text-brand-600 cursor-pointer"
+              title="Open menu"
+            >
+              <Menu className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setSidebarCollapsed((c) => !c)}
+              className="hidden lg:flex p-2 rounded-xl bg-slate-50 border border-slate-200 text-slate-600 hover:text-brand-600 hover:bg-blue-50 hover:border-blue-200 transition cursor-pointer"
+              title={sidebarCollapsed ? 'Show full sidebar' : 'Collapse sidebar to icons'}
+            >
+              {sidebarCollapsed ? <PanelLeftOpen className="w-4 h-4" /> : <PanelLeftClose className="w-4 h-4" />}
+            </button>
             <button
               type="button"
               onClick={onHome}
@@ -1023,6 +1325,7 @@ const Dashboard = ({ token, user, onLogout, onSelectDocument, onHome, onNavigate
             <div className="relative flex-1 max-w-md hidden sm:block">
               <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
+                ref={searchInputRef}
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
@@ -1155,8 +1458,8 @@ const Dashboard = ({ token, user, onLogout, onSelectDocument, onHome, onNavigate
                     onClick={() => setFileFilter(f.id)}
                     className={`px-3 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer ${
                       fileFilter === f.id
-                        ? 'bg-slate-900 text-white'
-                        : 'text-slate-500 hover:text-slate-900'
+                        ? 'bg-brand-600 text-white shadow-2xs'
+                        : 'text-slate-500 hover:text-brand-600'
                     }`}
                   >
                     {f.label}

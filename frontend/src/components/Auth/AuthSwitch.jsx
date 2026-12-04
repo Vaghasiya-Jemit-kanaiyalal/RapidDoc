@@ -14,9 +14,6 @@ import {
   KeyRound,
   ArrowLeft,
   ShieldCheck,
-  FileText,
-  Cpu,
-  History,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import logo from '../../assets/logo.png';
@@ -31,7 +28,6 @@ export const AuthSwitch = ({
 }) => {
   const [isSignUp, setIsSignUp] = useState(initialMode === 'register');
 
-  // Sync mode if initialMode prop updates from external navigation
   useEffect(() => {
     setIsSignUp(initialMode === 'register');
   }, [initialMode]);
@@ -69,7 +65,6 @@ export const AuthSwitch = ({
   const [devOtp, setDevOtp] = useState('');
   const [resendIn, setResendIn] = useState(0);
 
-  // Calculate password strength
   useEffect(() => {
     let score = 0;
     if (!regPassword) {
@@ -208,7 +203,6 @@ export const AuthSwitch = ({
     }
   };
 
-  // Handle Forgot Password - step 1: request OTP
   const handleForgotSubmit = async (e) => {
     e.preventDefault();
     if (!forgotEmail) {
@@ -231,7 +225,6 @@ export const AuthSwitch = ({
     await requestOtp();
   };
 
-  // Step 2: verify the OTP
   const handleVerifyOtp = async (e) => {
     e.preventDefault();
     if (!forgotOtp || forgotOtp.length !== 6) {
@@ -261,7 +254,6 @@ export const AuthSwitch = ({
     }
   };
 
-  // Step 3: set the new password
   const handleResetPassword = async (e) => {
     e.preventDefault();
     if (!newPassword || !confirmNewPassword) {
@@ -336,42 +328,30 @@ export const AuthSwitch = ({
       case 0: return 'bg-slate-200';
       case 1: return 'bg-red-500';
       case 2: return 'bg-amber-500';
-      case 3: return 'bg-emerald-500';
+      case 3: return 'bg-brand-500';
       case 4: return 'bg-emerald-600';
       default: return 'bg-slate-200';
     }
   };
 
-  const highlights = [
-    {
-      icon: FileText,
-      title: 'Lossless AST Document Engine',
-      desc: 'Edit DOCX tables, headers, and PDF blocks while keeping 100% of original styling intact.',
-    },
-    {
-      icon: Cpu,
-      title: 'Hybrid Neural Intelligence',
-      desc: 'Private local transformers paired with Gemini AI for summarization, MCQs, and natural commands.',
-    },
-    {
-      icon: History,
-      title: 'Persistent Chat & Version Snapshots',
-      desc: 'Review full AI conversations per document and restore previous file versions anytime.',
-    },
-  ];
-
   return (
-    <div className="min-h-screen w-full flex flex-col justify-between py-5 px-4 sm:px-6 lg:px-8 bg-slate-50 relative overflow-x-hidden font-sans text-slate-900">
-      {/* Subtle Enterprise Grid Backdrop */}
+    <div className="min-h-screen w-full flex flex-col justify-between py-5 px-4 sm:px-6 lg:px-8 bg-white relative overflow-x-hidden font-sans text-slate-900">
+      {/* Unified White & Soft Blue Backdrop matching Landing Page */}
       <div className="pointer-events-none fixed inset-0 z-0" aria-hidden="true">
         <div
           className="absolute inset-0 opacity-[0.45]"
           style={{
-            backgroundImage: 'radial-gradient(#CBD5E1 1px, transparent 1px)',
-            backgroundSize: '24px 24px',
+            backgroundImage:
+              'radial-gradient(at 15% 15%, rgba(54, 92, 255, 0.12) 0px, transparent 50%), radial-gradient(at 85% 85%, rgba(79, 107, 255, 0.12) 0px, transparent 50%)',
           }}
         />
-        <div className="absolute inset-0 bg-gradient-to-b from-white/70 via-slate-50/40 to-slate-100/80" />
+        <div
+          className="absolute inset-0 opacity-[0.35]"
+          style={{
+            backgroundImage: 'radial-gradient(#CBD5E1 1px, transparent 1px)',
+            backgroundSize: '26px 26px',
+          }}
+        />
       </div>
 
       {/* Top Center Floating Alert Toast */}
@@ -408,17 +388,17 @@ export const AuthSwitch = ({
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: -16, scale: 0.96 }}
               transition={{ duration: 0.2 }}
-              className="pointer-events-auto w-full p-3.5 bg-amber-50 border border-amber-200 text-amber-900 text-xs rounded-xl font-semibold shadow-xl flex items-center justify-between gap-3"
+              className="pointer-events-auto w-full p-3.5 bg-brand-50 border border-brand-200 text-brand-900 text-xs rounded-xl font-semibold shadow-xl flex items-center justify-between gap-3"
             >
               <div className="flex items-center gap-2.5">
-                <AlertCircle className="w-4 h-4 shrink-0 text-amber-600" />
+                <AlertCircle className="w-4 h-4 shrink-0 text-brand-600" />
                 <span>{notice}</span>
               </div>
               {onNoticeDismiss && (
                 <button
                   type="button"
                   onClick={onNoticeDismiss}
-                  className="text-amber-600 hover:text-amber-900 p-1 rounded-lg transition cursor-pointer"
+                  className="text-brand-600 hover:text-brand-900 p-1 rounded-lg transition cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -428,7 +408,7 @@ export const AuthSwitch = ({
         </AnimatePresence>
       </div>
 
-      {/* Minimal Header */}
+      {/* Top Navigation Bar */}
       <header className="max-w-5xl mx-auto w-full flex justify-between items-center z-10 relative">
         <button
           type="button"
@@ -442,307 +422,217 @@ export const AuthSwitch = ({
           </span>
         </button>
 
-        <button
-          type="button"
-          onClick={() => onToggleMode && onToggleMode('landing')}
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900 bg-white hover:bg-slate-50 border border-slate-200 px-3.5 py-2 rounded-xl shadow-2xs transition cursor-pointer"
-        >
-          <ArrowLeft className="w-3.5 h-3.5" />
-          Back to Home
-        </button>
+        <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => switchMode(!isSignUp)}
+            className="hidden sm:inline-flex items-center gap-1.5 text-xs font-bold text-brand-700 bg-brand-50 hover:bg-brand-100 border border-brand-200/80 px-3.5 py-2 rounded-xl transition cursor-pointer"
+          >
+            {isSignUp ? 'Switch to Sign In' : 'Switch to Create Account'}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onToggleMode && onToggleMode('landing')}
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-brand-600 bg-white hover:bg-slate-50 border border-slate-200 px-3.5 py-2 rounded-xl shadow-2xs transition cursor-pointer"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            Home
+          </button>
+        </div>
       </header>
 
-      {/* Main Enterprise Two-Column Auth Shell */}
-      <main className="w-full flex-grow flex items-center justify-center py-6 z-10 relative">
-        <div className="w-full max-w-5xl bg-white rounded-3xl border border-slate-200/90 shadow-[0_24px_64px_-16px_rgba(15,23,42,0.12)] overflow-hidden grid lg:grid-cols-[1fr_1.18fr]">
-          {/* Left Branding & Value Panel */}
-          <div className="bg-slate-900 text-white p-8 sm:p-10 flex flex-col justify-between relative overflow-hidden">
-            {/* Clean subtle gradient accents */}
-            <div className="pointer-events-none absolute -top-24 -right-24 w-64 h-64 rounded-full bg-brand-600/25 blur-3xl" />
-            <div className="pointer-events-none absolute -bottom-24 -left-24 w-64 h-64 rounded-full bg-indigo-500/20 blur-3xl" />
+      {/* Main Sliding Auth Card */}
+      <main className="w-full flex-grow flex items-center justify-center py-4 z-10 relative">
+        <div className="relative w-full max-w-[960px] flex items-center justify-center">
+          {/* Soft Blue Ambient Halo matching Landing Page */}
+          <div
+            className="absolute -inset-6 sm:-inset-8 pointer-events-none -z-10 rounded-[48px] opacity-65 blur-[48px]"
+            style={{
+              background:
+                'radial-gradient(circle at 30% 40%, rgba(54, 92, 255, 0.22), transparent 60%), radial-gradient(circle at 75% 65%, rgba(79, 107, 255, 0.18), transparent 60%)',
+            }}
+          />
 
-            <div className="relative z-10">
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 border border-white/15 text-blue-200 text-[11px] font-bold tracking-wide uppercase mb-6">
-                <Sparkles className="w-3.5 h-3.5 text-brand-400" />
-                Document Intelligence Workspace
-              </div>
-
-              <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight leading-tight text-white">
-                {isSignUp
-                  ? 'Create your workspace account'
-                  : 'Welcome back to RapidDoc'}
-              </h1>
-              <p className="text-sm text-slate-300 mt-3 leading-relaxed">
-                {isSignUp
-                  ? 'Edit complex Word and PDF reports with AI-assisted precision while preserving every layout detail.'
-                  : 'Access your active documents, saved AI chat histories, and lossless export pipelines.'}
-              </p>
-
-              <div className="mt-8 space-y-5">
-                {highlights.map(({ icon: Icon, title, desc }) => (
-                  <div key={title} className="flex items-start gap-3.5">
-                    <div className="w-9 h-9 rounded-xl bg-white/10 border border-white/10 flex items-center justify-center shrink-0 text-blue-300">
-                      <Icon className="w-4 h-4" />
+          <div className={`rd-auth-container ${isSignUp ? 'sign-up-mode' : ''}`}>
+            {/* Forms Layer */}
+            <div className="rd-forms-container">
+              <div className="rd-signin-signup">
+                {/* ── Sign In Form ── */}
+                <form className="rd-form rd-sign-in-form" onSubmit={handleLoginSubmit}>
+                  <div className="text-center mb-5">
+                    <div className="inline-flex items-center justify-center w-11 h-11 rounded-2xl bg-brand-50 border border-brand-100 text-brand-600 mb-2.5 shadow-2xs">
+                      <Lock className="w-5 h-5 stroke-[2.2]" />
                     </div>
-                    <div>
-                      <p className="text-xs font-bold text-white">{title}</p>
-                      <p className="text-xs text-slate-400 mt-0.5 leading-relaxed">{desc}</p>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            <div className="relative z-10 mt-10 pt-6 border-t border-white/10 flex items-center justify-between text-xs text-slate-400">
-              <span className="inline-flex items-center gap-1.5 font-medium text-slate-300">
-                <ShieldCheck className="w-4 h-4 text-emerald-400" />
-                Encrypted JWT Sessions
-              </span>
-              <span className="text-[11px] font-semibold text-slate-400">
-                DOCX • PDF • AI Agent
-              </span>
-            </div>
-          </div>
-
-          {/* Right Auth Form Column */}
-          <div className="p-7 sm:p-10 lg:p-12 flex flex-col justify-center bg-white">
-            {/* Segmented Mode Switcher */}
-            <div className="flex p-1 rounded-xl bg-slate-100 border border-slate-200/70 mb-8 max-w-sm mx-auto w-full">
-              <button
-                type="button"
-                onClick={() => switchMode(false)}
-                className={`flex-1 py-2 px-4 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                  !isSignUp
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-500 hover:text-slate-800'
-                }`}
-              >
-                Sign In
-              </button>
-              <button
-                type="button"
-                onClick={() => switchMode(true)}
-                className={`flex-1 py-2 px-4 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                  isSignUp
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-500 hover:text-slate-800'
-                }`}
-              >
-                Create Account
-              </button>
-            </div>
-
-            <AnimatePresence mode="wait">
-              {!isSignUp ? (
-                <motion.form
-                  key="login-form"
-                  initial={{ opacity: 0, y: 8 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -8 }}
-                  transition={{ duration: 0.2 }}
-                  onSubmit={handleLoginSubmit}
-                  className="max-w-sm mx-auto w-full space-y-4"
-                >
-                  <div className="mb-5">
-                    <h2 className="text-xl font-extrabold text-slate-900 tracking-tight">
-                      Sign in to your account
+                    <h2 className="text-2xl sm:text-[26px] font-extrabold text-slate-900 tracking-tight">
+                      Sign in to RapidDoc
                     </h2>
-                    <p className="text-xs text-slate-500 mt-1">
-                      Enter your credentials to open your document workspace.
+                    <p className="text-xs text-slate-500 font-medium mt-1">
+                      Welcome back! Enter your credentials to open your workspace.
                     </p>
                   </div>
 
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                      Email address
-                    </label>
-                    <div className="relative">
-                      <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                      <input
-                        type="email"
-                        placeholder="name@company.com"
-                        value={loginEmail}
-                        onChange={(e) => setLoginEmail(e.target.value)}
-                        className="w-full pl-10 pr-4 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-brand-600 focus:ring-2 focus:ring-brand-500/15 outline-none transition"
-                        required
-                      />
-                    </div>
+                  {/* Email Input */}
+                  <div className="rd-input-field">
+                    <Mail className="w-4 h-4 text-slate-400 shrink-0" />
+                    <input
+                      type="email"
+                      placeholder="name@work-email.com"
+                      value={loginEmail}
+                      onChange={(e) => setLoginEmail(e.target.value)}
+                      required
+                    />
                   </div>
 
-                  <div>
-                    <div className="flex items-center justify-between mb-1.5">
-                      <label className="block text-xs font-bold text-slate-700">
-                        Password
-                      </label>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setForgotStatus({ loading: false, success: false, msg: '' });
-                          setForgotEmail(loginEmail);
-                          setShowForgotModal(true);
-                        }}
-                        className="text-xs font-semibold text-brand-600 hover:text-brand-700 hover:underline cursor-pointer"
-                      >
-                        Forgot password?
-                      </button>
-                    </div>
-                    <div className="relative">
-                      <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                      <input
-                        type={showLoginPassword ? 'text' : 'password'}
-                        placeholder="Enter your password"
-                        value={loginPassword}
-                        onChange={(e) => setLoginPassword(e.target.value)}
-                        className="w-full pl-10 pr-10 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-brand-600 focus:ring-2 focus:ring-brand-500/15 outline-none transition"
-                        required
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowLoginPassword(!showLoginPassword)}
-                        className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1 cursor-pointer"
-                      >
-                        {showLoginPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                      </button>
-                    </div>
+                  {/* Password Input */}
+                  <div className="rd-input-field">
+                    <Lock className="w-4 h-4 text-slate-400 shrink-0" />
+                    <input
+                      type={showLoginPassword ? 'text' : 'password'}
+                      placeholder="Enter your password"
+                      value={loginPassword}
+                      onChange={(e) => setLoginPassword(e.target.value)}
+                      required
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowLoginPassword(!showLoginPassword)}
+                      className="text-slate-400 hover:text-slate-600 focus:outline-none p-1 cursor-pointer"
+                    >
+                      {showLoginPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
                   </div>
 
+                  {/* Forgot Password Link */}
+                  <div className="w-full max-w-[360px] flex justify-end mt-1 mb-3">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setForgotStatus({ loading: false, success: false, msg: '' });
+                        setForgotEmail(loginEmail);
+                        setShowForgotModal(true);
+                      }}
+                      className="text-xs font-semibold text-brand-600 hover:text-brand-700 hover:underline cursor-pointer"
+                    >
+                      Forgot password?
+                    </button>
+                  </div>
+
+                  {/* Submit Button */}
                   <button
                     type="submit"
                     disabled={loginLoading}
-                    className="w-full py-2.5 px-4 mt-2 rounded-xl bg-brand-600 hover:bg-brand-700 disabled:opacity-60 text-white font-bold text-sm shadow-sm shadow-brand-600/20 transition flex items-center justify-center gap-2 cursor-pointer"
+                    className="rd-btn rd-btn-solid"
                   >
                     {loginLoading ? (
-                      <>
+                      <div className="flex items-center justify-center gap-2">
                         <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
                         <span>Signing in...</span>
-                      </>
+                      </div>
                     ) : (
-                      <>
+                      <div className="flex items-center justify-center gap-1.5">
                         <span>Sign In</span>
                         <ArrowRight className="w-4 h-4" />
-                      </>
+                      </div>
                     )}
                   </button>
 
-                  <p className="text-center text-xs text-slate-500 pt-2">
-                    Don&apos;t have an account?{' '}
+                  <p className="text-center text-xs text-slate-500 mt-5">
+                    New to RapidDoc?{' '}
                     <button
                       type="button"
                       onClick={() => switchMode(true)}
                       className="font-bold text-brand-600 hover:text-brand-700 hover:underline cursor-pointer"
                     >
-                      Create one free
+                      Create an account
                     </button>
                   </p>
-                </motion.form>
-              ) : (
-                <motion.form
-                  key="register-form"
-                  initial={{ opacity: 0, y: 8 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -8 }}
-                  transition={{ duration: 0.2 }}
-                  onSubmit={handleRegisterSubmit}
-                  className="max-w-sm mx-auto w-full space-y-3.5"
-                >
-                  <div className="mb-4">
-                    <h2 className="text-xl font-extrabold text-slate-900 tracking-tight">
-                      Create your free account
+                </form>
+
+                {/* ── Sign Up Form ── */}
+                <form className="rd-form rd-sign-up-form" onSubmit={handleRegisterSubmit}>
+                  <div className="text-center mb-4">
+                    <div className="inline-flex items-center justify-center w-11 h-11 rounded-2xl bg-brand-50 border border-brand-100 text-brand-600 mb-2 shadow-2xs">
+                      <Sparkles className="w-5 h-5 stroke-[2.2]" />
+                    </div>
+                    <h2 className="text-2xl sm:text-[25px] font-extrabold text-slate-900 tracking-tight">
+                      Create your account
                     </h2>
-                    <p className="text-xs text-slate-500 mt-1">
-                      Start editing and analyzing documents in seconds.
+                    <p className="text-xs text-slate-500 font-medium mt-0.5">
+                      Start editing DOCX &amp; PDF reports with zero format loss.
                     </p>
                   </div>
 
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Full Name
-                    </label>
-                    <div className="relative">
-                      <User className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                      <input
-                        type="text"
-                        placeholder="Parth Thakkar"
-                        value={regName}
-                        onChange={(e) => setRegName(e.target.value)}
-                        className="w-full pl-10 pr-4 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-brand-600 focus:ring-2 focus:ring-brand-500/15 outline-none transition"
-                        required
-                      />
-                    </div>
+                  {/* Full Name Input */}
+                  <div className="rd-input-field">
+                    <User className="w-4 h-4 text-slate-400 shrink-0" />
+                    <input
+                      type="text"
+                      placeholder="Full Name"
+                      value={regName}
+                      onChange={(e) => setRegName(e.target.value)}
+                      required
+                    />
                   </div>
 
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Work Email
-                    </label>
-                    <div className="relative">
-                      <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                      <input
-                        type="email"
-                        placeholder="name@company.com"
-                        value={regEmail}
-                        onChange={(e) => setRegEmail(e.target.value)}
-                        className="w-full pl-10 pr-4 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-brand-600 focus:ring-2 focus:ring-brand-500/15 outline-none transition"
-                        required
-                      />
-                    </div>
+                  {/* Email Input */}
+                  <div className="rd-input-field">
+                    <Mail className="w-4 h-4 text-slate-400 shrink-0" />
+                    <input
+                      type="email"
+                      placeholder="Work email address"
+                      value={regEmail}
+                      onChange={(e) => setRegEmail(e.target.value)}
+                      required
+                    />
                   </div>
 
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Password
-                    </label>
-                    <div className="relative">
-                      <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                      <input
-                        type={showRegPassword ? 'text' : 'password'}
-                        placeholder="Create a password (min 6 chars)"
-                        value={regPassword}
-                        onChange={(e) => setRegPassword(e.target.value)}
-                        className="w-full pl-10 pr-10 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-brand-600 focus:ring-2 focus:ring-brand-500/15 outline-none transition"
-                        required
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowRegPassword(!showRegPassword)}
-                        className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1 cursor-pointer"
-                      >
-                        {showRegPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                      </button>
-                    </div>
+                  {/* Password Input */}
+                  <div className="rd-input-field">
+                    <Lock className="w-4 h-4 text-slate-400 shrink-0" />
+                    <input
+                      type={showRegPassword ? 'text' : 'password'}
+                      placeholder="Create password (min 6 chars)"
+                      value={regPassword}
+                      onChange={(e) => setRegPassword(e.target.value)}
+                      required
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowRegPassword(!showRegPassword)}
+                      className="text-slate-400 hover:text-slate-600 focus:outline-none p-1 cursor-pointer"
+                    >
+                      {showRegPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
                   </div>
 
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Confirm Password
-                    </label>
-                    <div className="relative">
-                      <ShieldCheck className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                      <input
-                        type={showRegConfirmPassword ? 'text' : 'password'}
-                        placeholder="Re-enter your password"
-                        value={regConfirmPassword}
-                        onChange={(e) => setRegConfirmPassword(e.target.value)}
-                        className="w-full pl-10 pr-10 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-brand-600 focus:ring-2 focus:ring-brand-500/15 outline-none transition"
-                        required
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowRegConfirmPassword(!showRegConfirmPassword)}
-                        className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1 cursor-pointer"
-                      >
-                        {showRegConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                      </button>
-                    </div>
+                  {/* Confirm Password Input */}
+                  <div className="rd-input-field">
+                    <ShieldCheck className="w-4 h-4 text-slate-400 shrink-0" />
+                    <input
+                      type={showRegConfirmPassword ? 'text' : 'password'}
+                      placeholder="Confirm password"
+                      value={regConfirmPassword}
+                      onChange={(e) => setRegConfirmPassword(e.target.value)}
+                      required
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowRegConfirmPassword(!showRegConfirmPassword)}
+                      className="text-slate-400 hover:text-slate-600 focus:outline-none p-1 cursor-pointer"
+                    >
+                      {showRegConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
                   </div>
 
+                  {/* Password Strength Indicator */}
                   {regPassword && (
-                    <div className="pt-0.5">
+                    <div className="w-full max-w-[360px] mt-1 mb-2">
                       <div className="flex justify-between items-center mb-1">
-                        <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">Password strength</span>
+                        <span className="text-[10px] text-slate-400 font-semibold uppercase">Strength</span>
                         <span className="text-[11px] font-bold text-slate-600">{getStrengthLabel()}</span>
                       </div>
-                      <div className="grid grid-cols-4 gap-1.5 h-1.5 w-full bg-slate-100 rounded-full overflow-hidden">
+                      <div className="grid grid-cols-4 gap-1.5 h-1.5 w-full bg-slate-100 rounded-full overflow-hidden p-0.5">
                         <div className={`h-full rounded-full transition-all duration-300 ${passwordStrength >= 1 ? getStrengthColor() : 'bg-transparent'}`} />
                         <div className={`h-full rounded-full transition-all duration-300 ${passwordStrength >= 2 ? getStrengthColor() : 'bg-transparent'}`} />
                         <div className={`h-full rounded-full transition-all duration-300 ${passwordStrength >= 3 ? getStrengthColor() : 'bg-transparent'}`} />
@@ -751,25 +641,26 @@ export const AuthSwitch = ({
                     </div>
                   )}
 
+                  {/* Submit Button */}
                   <button
                     type="submit"
                     disabled={regLoading}
-                    className="w-full py-2.5 px-4 mt-2 rounded-xl bg-brand-600 hover:bg-brand-700 disabled:opacity-60 text-white font-bold text-sm shadow-sm shadow-brand-600/20 transition flex items-center justify-center gap-2 cursor-pointer"
+                    className="rd-btn rd-btn-solid mt-2"
                   >
                     {regLoading ? (
-                      <>
+                      <div className="flex items-center justify-center gap-2">
                         <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
                         <span>Creating Account...</span>
-                      </>
+                      </div>
                     ) : (
-                      <>
+                      <div className="flex items-center justify-center gap-1.5">
                         <span>Get Started Free</span>
                         <ArrowRight className="w-4 h-4" />
-                      </>
+                      </div>
                     )}
                   </button>
 
-                  <p className="text-center text-xs text-slate-500 pt-1">
+                  <p className="text-center text-xs text-slate-500 mt-4">
                     Already have an account?{' '}
                     <button
                       type="button"
@@ -779,28 +670,73 @@ export const AuthSwitch = ({
                       Sign in instead
                     </button>
                   </p>
-                </motion.form>
-              )}
-            </AnimatePresence>
+                </form>
+              </div>
+            </div>
+
+            {/* Sliding Blue Overlay Panels */}
+            <div className="rd-panels-container">
+              {/* Left Overlay Panel (Visible in Sign In mode) */}
+              <div className="rd-panel rd-left-panel">
+                <div className="rd-panel-content">
+                  <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 border border-white/25 text-white text-[11px] font-bold uppercase tracking-wider mb-3">
+                    <Sparkles className="w-3.5 h-3.5" />
+                    RapidDoc AI Studio
+                  </div>
+                  <h3>New to RapidDoc?</h3>
+                  <p>
+                    Create a free workspace to edit Word &amp; PDF reports, run AI summaries, and save document chat histories.
+                  </p>
+                  <button
+                    type="button"
+                    className="rd-btn rd-btn-transparent"
+                    onClick={() => switchMode(true)}
+                  >
+                    Create Account
+                  </button>
+                </div>
+              </div>
+
+              {/* Right Overlay Panel (Visible in Sign Up mode) */}
+              <div className="rd-panel rd-right-panel">
+                <div className="rd-panel-content">
+                  <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 border border-white/25 text-white text-[11px] font-bold uppercase tracking-wider mb-3">
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                    Encrypted Workspace
+                  </div>
+                  <h3>Already a Member?</h3>
+                  <p>
+                    Sign back in to pick up where you left off with your active documents, saved chats, and lossless exports.
+                  </p>
+                  <button
+                    type="button"
+                    className="rd-btn rd-btn-transparent"
+                    onClick={() => switchMode(false)}
+                  >
+                    Sign In
+                  </button>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       </main>
 
-      {/* Clean Footer */}
+      {/* Footer */}
       <footer className="max-w-5xl mx-auto w-full flex flex-col sm:flex-row items-center justify-between gap-2.5 text-xs text-slate-500 font-medium z-10 relative">
         <span>© {new Date().getFullYear()} RapidDoc AI Technologies</span>
         <div className="flex items-center gap-5">
-          <a href="#privacy" className="hover:text-slate-900 transition">Privacy Policy</a>
-          <a href="#terms" className="hover:text-slate-900 transition">Terms of Service</a>
-          <a href="#cookies" className="hover:text-slate-900 transition">Cookie Policy</a>
-          <a href="#help" className="hover:text-slate-900 transition">Help Center</a>
+          <a href="#privacy" className="hover:text-brand-600 transition">Privacy Policy</a>
+          <a href="#terms" className="hover:text-brand-600 transition">Terms of Service</a>
+          <a href="#cookies" className="hover:text-brand-600 transition">Cookie Policy</a>
+          <a href="#help" className="hover:text-brand-600 transition">Help Center</a>
         </div>
       </footer>
 
       {/* Forgot Password Modal */}
       <AnimatePresence>
         {showForgotModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs">
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs">
             <motion.div
               initial={{ opacity: 0, scale: 0.96, y: 8 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -853,7 +789,7 @@ export const AuthSwitch = ({
               ) : forgotStep === 1 ? (
                 <form onSubmit={handleForgotSubmit} className="space-y-4">
                   {forgotStatus.msg && (
-                    <div className="p-3 bg-amber-50 border border-amber-200 text-amber-800 text-xs rounded-xl font-medium">
+                    <div className="p-3 bg-brand-50 border border-brand-200 text-brand-800 text-xs rounded-xl font-medium">
                       {forgotStatus.msg}
                     </div>
                   )}
@@ -896,7 +832,7 @@ export const AuthSwitch = ({
               ) : forgotStep === 2 ? (
                 <form onSubmit={handleVerifyOtp} className="space-y-4">
                   {forgotStatus.msg && (
-                    <div className="p-3 bg-amber-50 border border-amber-200 text-amber-800 text-xs rounded-xl font-medium">
+                    <div className="p-3 bg-brand-50 border border-brand-200 text-brand-800 text-xs rounded-xl font-medium">
                       {forgotStatus.msg}
                     </div>
                   )}
@@ -920,10 +856,10 @@ export const AuthSwitch = ({
                   </div>
 
                   {devOtp && (
-                    <div className="p-3 bg-sky-50 border border-sky-200 rounded-xl">
-                      <p className="text-[11px] font-semibold text-sky-800 mb-1">Development mode — no email server configured</p>
-                      <p className="text-[11px] text-sky-700 leading-relaxed">
-                        Your OTP is <span className="font-mono font-bold tracking-widest text-sky-900">{devOtp}</span> (already filled in).
+                    <div className="p-3 bg-blue-50 border border-blue-200 rounded-xl">
+                      <p className="text-[11px] font-semibold text-blue-900 mb-1">Development mode — no email server configured</p>
+                      <p className="text-[11px] text-blue-700 leading-relaxed">
+                        Your OTP is <span className="font-mono font-bold tracking-widest text-blue-900">{devOtp}</span> (already filled in).
                         Configure SMTP in <span className="font-mono">backend/.env</span> to send it by email instead.
                       </p>
                     </div>
@@ -964,7 +900,7 @@ export const AuthSwitch = ({
               ) : (
                 <form onSubmit={handleResetPassword} className="space-y-4">
                   {forgotStatus.msg && (
-                    <div className={`p-3 text-xs rounded-xl font-medium ${forgotStatus.success ? 'bg-emerald-50 border border-emerald-200 text-emerald-700' : 'bg-amber-50 border border-amber-200 text-amber-800'}`}>
+                    <div className={`p-3 text-xs rounded-xl font-medium ${forgotStatus.success ? 'bg-emerald-50 border border-emerald-200 text-emerald-700' : 'bg-brand-50 border border-brand-200 text-brand-800'}`}>
                       {forgotStatus.msg}
                     </div>
                   )}
@@ -1037,6 +973,357 @@ export const AuthSwitch = ({
           </div>
         )}
       </AnimatePresence>
+
+      {/* Sliding Auth Container Styles (Pure White & Brand Blue) */}
+      <style>{`
+        .rd-auth-container {
+          position: relative;
+          width: 100%;
+          max-width: 960px;
+          height: 620px;
+          background: #FFFFFF;
+          border-radius: 32px;
+          box-shadow: 0 25px 60px -15px rgba(54, 92, 255, 0.16), 0 8px 24px rgba(15, 23, 42, 0.05);
+          border: 1px solid rgba(226, 232, 240, 0.95);
+          overflow: hidden;
+        }
+
+        .rd-forms-container {
+          position: absolute;
+          width: 100%;
+          height: 100%;
+          top: 0;
+          left: 0;
+        }
+
+        .rd-signin-signup {
+          position: absolute;
+          top: 50%;
+          transform: translate(-50%, -50%);
+          left: 75%;
+          width: 50%;
+          transition: left 1.1s cubic-bezier(0.77, 0, 0.175, 1);
+          display: grid;
+          grid-template-columns: 1fr;
+          z-index: 5;
+        }
+
+        .rd-auth-container.sign-up-mode .rd-signin-signup {
+          left: 25%;
+        }
+
+        .rd-form {
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          flex-direction: column;
+          padding: 0 3.25rem;
+          transition: opacity 0.5s ease-in-out, transform 0.6s cubic-bezier(0.77, 0, 0.175, 1);
+          overflow: hidden;
+          grid-column: 1 / 2;
+          grid-row: 1 / 2;
+          width: 100%;
+        }
+
+        .rd-form.rd-sign-in-form {
+          opacity: 1;
+          z-index: 2;
+          pointer-events: all;
+          transform: scale(1);
+        }
+
+        .rd-form.rd-sign-up-form {
+          opacity: 0;
+          z-index: 1;
+          pointer-events: none;
+          transform: scale(0.96);
+        }
+
+        .rd-auth-container.sign-up-mode .rd-form.rd-sign-in-form {
+          opacity: 0;
+          z-index: 1;
+          pointer-events: none;
+          transform: scale(0.96);
+        }
+
+        .rd-auth-container.sign-up-mode .rd-form.rd-sign-up-form {
+          opacity: 1;
+          z-index: 2;
+          pointer-events: all;
+          transform: scale(1);
+        }
+
+        .rd-input-field {
+          max-width: 360px;
+          width: 100%;
+          background-color: #F8FAFC;
+          margin: 5px 0;
+          height: 46px;
+          border-radius: 14px;
+          display: flex;
+          align-items: center;
+          gap: 10px;
+          padding: 0 14px;
+          position: relative;
+          border: 1px solid #E2E8F0;
+          transition: all 0.25s ease;
+        }
+
+        .rd-input-field:focus-within {
+          background-color: #FFFFFF;
+          border-color: #365CFF;
+          box-shadow: 0 0 0 3px rgba(54, 92, 255, 0.12);
+        }
+
+        .rd-input-field input {
+          background: none;
+          outline: none;
+          border: none;
+          line-height: 1;
+          font-weight: 500;
+          font-size: 0.875rem;
+          color: #0F172A;
+          width: 100%;
+        }
+
+        .rd-input-field input::placeholder {
+          color: #94A3B8;
+          font-weight: 400;
+        }
+
+        .rd-btn {
+          width: 100%;
+          max-width: 360px;
+          height: 46px;
+          border-radius: 14px;
+          font-weight: 700;
+          font-size: 0.875rem;
+          cursor: pointer;
+          transition: all 0.25s ease;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          border: none;
+          outline: none;
+        }
+
+        .rd-btn-solid {
+          background: linear-gradient(135deg, #365CFF 0%, #4F6BFF 100%);
+          color: #FFFFFF;
+          box-shadow: 0 8px 20px -4px rgba(54, 92, 255, 0.35);
+        }
+
+        .rd-btn-solid:hover:not(:disabled) {
+          background: linear-gradient(135deg, #2E4CFF 0%, #365CFF 100%);
+          transform: translateY(-1.5px);
+          box-shadow: 0 12px 25px -4px rgba(54, 92, 255, 0.45);
+        }
+
+        .rd-btn-solid:disabled {
+          opacity: 0.65;
+          cursor: wait;
+        }
+
+        .rd-panels-container {
+          position: absolute;
+          height: 100%;
+          width: 100%;
+          top: 0;
+          left: 0;
+          display: grid;
+          grid-template-columns: repeat(2, 1fr);
+          pointer-events: none;
+        }
+
+        .rd-panel {
+          display: flex;
+          flex-direction: column;
+          align-items: flex-end;
+          justify-content: center;
+          text-align: center;
+          z-index: 7;
+        }
+
+        .rd-left-panel {
+          padding: 3rem 16% 2rem 10%;
+        }
+
+        .rd-right-panel {
+          padding: 3rem 10% 2rem 16%;
+        }
+
+        .rd-panel-content {
+          color: #FFFFFF;
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          transition: transform 1.1s cubic-bezier(0.77, 0, 0.175, 1), opacity 0.6s ease;
+        }
+
+        .rd-left-panel .rd-panel-content {
+          transform: translateX(0);
+          opacity: 1;
+          pointer-events: all;
+        }
+
+        .rd-right-panel .rd-panel-content {
+          transform: translateX(700px);
+          opacity: 0;
+          pointer-events: none;
+        }
+
+        .rd-auth-container.sign-up-mode .rd-left-panel .rd-panel-content {
+          transform: translateX(-700px);
+          opacity: 0;
+          pointer-events: none;
+        }
+
+        .rd-auth-container.sign-up-mode .rd-right-panel .rd-panel-content {
+          transform: translateX(0);
+          opacity: 1;
+          pointer-events: all;
+        }
+
+        .rd-panel h3 {
+          font-weight: 800;
+          line-height: 1.15;
+          font-size: 1.75rem;
+          margin-bottom: 10px;
+          letter-spacing: -0.02em;
+          color: #FFFFFF;
+        }
+
+        .rd-panel p {
+          font-size: 0.875rem;
+          padding: 0.4rem 0 1.4rem 0;
+          line-height: 1.6;
+          color: rgba(255, 255, 255, 0.92);
+          max-width: 290px;
+        }
+
+        .rd-btn-transparent {
+          background: rgba(255, 255, 255, 0.16);
+          backdrop-filter: blur(10px);
+          border: 1.5px solid rgba(255, 255, 255, 0.72);
+          color: #FFFFFF;
+          max-width: 175px;
+          height: 42px;
+          border-radius: 12px;
+          font-size: 0.825rem;
+          font-weight: 700;
+          cursor: pointer;
+        }
+
+        .rd-btn-transparent:hover {
+          background: #FFFFFF;
+          color: #365CFF;
+          border-color: #FFFFFF;
+          transform: translateY(-2px);
+        }
+
+        /* Dynamic Moving Brand Blue Curve */
+        .rd-auth-container:before {
+          content: "";
+          position: absolute;
+          height: 2000px;
+          width: 2000px;
+          top: -10%;
+          right: 48%;
+          transform: translateY(-50%);
+          background: linear-gradient(-45deg, #2563EB 0%, #365CFF 45%, #4F6BFF 78%, #2E4CFF 100%);
+          transition: transform 1.1s cubic-bezier(0.77, 0, 0.175, 1);
+          border-radius: 50%;
+          z-index: 6;
+          box-shadow: 0 0 80px rgba(54, 92, 255, 0.35);
+        }
+
+        .rd-auth-container.sign-up-mode:before {
+          transform: translate(100%, -50%);
+        }
+
+        @media (max-width: 870px) {
+          .rd-auth-container {
+            min-height: 820px;
+            height: auto;
+          }
+          .rd-signin-signup {
+            width: 100%;
+            top: 95%;
+            transform: translate(-50%, -100%);
+            left: 50% !important;
+            transition: 1.1s cubic-bezier(0.77, 0, 0.175, 1);
+          }
+          .rd-panels-container {
+            grid-template-columns: 1fr;
+            grid-template-rows: 1fr 2fr 1fr;
+          }
+          .rd-panel {
+            flex-direction: row;
+            justify-content: space-around;
+            align-items: center;
+            padding: 1.75rem 8%;
+            grid-column: 1 / 2;
+          }
+          .rd-right-panel {
+            grid-row: 3 / 4;
+          }
+          .rd-left-panel {
+            grid-row: 1 / 2;
+          }
+          .rd-panel-content {
+            padding-right: 6%;
+          }
+          .rd-panel h3 {
+            font-size: 1.3rem;
+          }
+          .rd-panel p {
+            font-size: 0.75rem;
+            padding: 0.3rem 0 0.75rem 0;
+          }
+          .rd-btn-transparent {
+            width: 136px;
+            height: 38px;
+            font-size: 0.75rem;
+          }
+          .rd-auth-container:before {
+            width: 1500px;
+            height: 1500px;
+            transform: translateX(-50%);
+            left: 30%;
+            bottom: 68%;
+            right: initial;
+            top: initial;
+            transition: 1.2s cubic-bezier(0.77, 0, 0.175, 1);
+          }
+          .rd-auth-container.sign-up-mode:before {
+            transform: translate(-50%, 100%);
+            bottom: 32%;
+            right: initial;
+          }
+          .rd-auth-container.sign-up-mode .rd-left-panel .rd-panel-content {
+            transform: translateY(-300px);
+          }
+          .rd-auth-container.sign-up-mode .rd-right-panel .rd-panel-content {
+            transform: translateY(0px);
+          }
+          .rd-right-panel .rd-panel-content {
+            transform: translateY(300px);
+          }
+          .rd-auth-container.sign-up-mode .rd-signin-signup {
+            top: 5%;
+            transform: translate(-50%, 0);
+          }
+        }
+
+        @media (max-width: 570px) {
+          .rd-form {
+            padding: 0 1.25rem;
+          }
+          .rd-panel-content {
+            padding: 0.5rem 1rem;
+          }
+        }
+      `}</style>
     </div>
   );
 };

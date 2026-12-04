@@ -75,7 +75,7 @@ export const LegalPageLayout = ({
       </nav>
 
       <main className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-28 sm:pt-32 pb-16">
-        <header className="relative overflow-hidden rounded-3xl border border-blue-100 bg-gradient-to-br from-white via-blue-50/70 to-indigo-50 px-6 py-8 sm:px-10 sm:py-10 mb-8 shadow-card">
+        <header className="relative overflow-hidden rounded-3xl border border-blue-100 bg-gradient-to-br from-white via-blue-50/60 to-brand-50 px-6 py-8 sm:px-10 sm:py-10 mb-8 shadow-card">
           <div className="absolute -right-12 -top-12 w-52 h-52 rounded-full bg-blue-200/30 blur-3xl pointer-events-none" />
           <div className="relative flex flex-col sm:flex-row sm:items-center gap-5">
             <div className="w-14 h-14 rounded-2xl bg-white border border-blue-100 shadow-sm flex items-center justify-center shrink-0">
@@ -117,18 +117,18 @@ export const LegalPageLayout = ({
               </nav>
             </div>
 
-            <div className="rounded-2xl border border-emerald-100 bg-emerald-50/70 p-4">
-              <div className="flex items-center gap-2 text-emerald-800 font-bold text-sm">
-                <BookOpen className="w-4 h-4" />
+            <div className="rounded-2xl border border-blue-100 bg-blue-50/70 p-4">
+              <div className="flex items-center gap-2 text-brand-800 font-bold text-sm">
+                <BookOpen className="w-4 h-4 text-brand-600" />
                 Need a hand?
               </div>
-              <p className="text-xs text-emerald-800/80 leading-relaxed mt-2">
+              <p className="text-xs text-slate-600 leading-relaxed mt-2">
                 Search common answers or send our team a message from the Help Center.
               </p>
               <button
                 type="button"
                 onClick={() => openPage('help')}
-                className="mt-3 inline-flex items-center gap-1.5 text-xs font-black text-emerald-700 hover:text-emerald-900"
+                className="mt-3 inline-flex items-center gap-1.5 text-xs font-black text-brand-600 hover:text-brand-800"
               >
                 Visit Help Center
                 <ArrowLeft className="w-3.5 h-3.5 rotate-180" />

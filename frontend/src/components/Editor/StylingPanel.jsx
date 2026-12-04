@@ -225,7 +225,7 @@ export const StylingPanel = ({
           whileTap={{ scale: 0.99 }}
           type="submit"
           disabled={saving}
-          className="w-full py-3.5 bg-gradient-to-r from-brand-600 to-indigo-600 hover:from-brand-500 hover:to-indigo-500 text-white font-bold rounded-2xl shadow-soft-blue flex items-center justify-center gap-2 transition duration-300 disabled:opacity-50 mt-6 cursor-pointer"
+          className="w-full py-3.5 bg-brand-600 hover:bg-brand-700 text-white font-bold rounded-2xl shadow-soft-blue flex items-center justify-center gap-2 transition duration-300 disabled:opacity-50 mt-6 cursor-pointer"
         >
           {saving ? (
             <>

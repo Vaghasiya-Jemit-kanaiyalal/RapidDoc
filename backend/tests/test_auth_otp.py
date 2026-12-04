@@ -281,3 +281,142 @@ def test_full_reset_changes_password_and_burns_otp(api):
 def test_reset_unknown_email_is_rejected(api):
     res = reset(api, "123456", "NewPass123!", email="ghost@example.com")
     assert res.status_code == 400
+
+
+# --------------------------------------------------------------------------
+# Sign-up email OTP verification & SMTP hardening
+# --------------------------------------------------------------------------
+
+def test_register_otp_flow_creates_verified_user_and_burns_otp(api):
+    req = api.post(
+        "/api/auth/register/request-otp",
+        json={"email": " NewUser@Example.COM ", "password": "StrongPass1!", "name": "New User"},
+    )
+    assert req.status_code == 200, req.text
+    body = req.json()
+    assert body["email_sent"] is False
+    otp = body["dev_otp"]
+    assert otp and len(otp) == 6 and otp.isdigit()
+
+    # Wrong OTP decrements attempts and does not create user.
+    wrong = "000000" if otp != "000000" else "111111"
+    bad = api.post(
+        "/api/auth/register/verify",
+        json={"email": "newuser@example.com", "password": "StrongPass1!", "name": "New User", "otp": wrong},
+    )
+    assert bad.status_code == 400
+    assert "2 attempt" in bad.json()["detail"]
+    assert api.fake_db.users.find_one({"email": "newuser@example.com"}) is None
+
+    # Valid OTP creates verified user and burns the OTP.
+    ok = api.post(
+        "/api/auth/register/verify",
+        json={"email": "newuser@example.com", "password": "StrongPass1!", "name": "New User", "otp": otp},
+    )
+    assert ok.status_code == 200, ok.text
+    assert ok.json()["email"] == "newuser@example.com"
+    assert login(api, email="newuser@example.com", password="StrongPass1!").status_code == 200
+
+    # Re-requesting OTP for already-registered email is rejected.
+    dup = api.post(
+        "/api/auth/register/request-otp",
+        json={"email": "newuser@example.com", "password": "StrongPass1!", "name": "New User"},
+    )
+    assert dup.status_code == 400
+    assert "already registered" in dup.json()["detail"].lower()
+
+
+def test_register_otp_hides_dev_otp_when_email_succeeds(api, monkeypatch):
+    monkeypatch.setattr(auth, "send_otp_email", lambda email, otp, name=None, purpose="password_reset": True)
+    req = api.post(
+        "/api/auth/register/request-otp",
+        json={"email": "real@example.com", "password": "StrongPass1!", "name": "Real User"},
+    )
+    assert req.status_code == 200, req.text
+    body = req.json()
+    assert body["email_sent"] is True
+    assert body["dev_otp"] is None
+
+
+def test_email_service_gmail_app_password_and_config_check(monkeypatch):
+    from RapidDoc.backend.app.services import email_service
+
+    monkeypatch.setattr(email_service.settings, "SMTP_HOST", "smtp.gmail.com")
+    monkeypatch.setattr(email_service.settings, "SMTP_PORT", 587)
+    monkeypatch.setattr(email_service.settings, "SMTP_USER", "sender@gmail.com")
+    monkeypatch.setattr(email_service.settings, "SMTP_FROM", "sender@gmail.com")
+    monkeypatch.setattr(email_service.settings, "SMTP_PASSWORD", "")
+    monkeypatch.setattr(email_service.settings, "SMTP_USE_TLS", True)
+    monkeypatch.setattr(email_service.settings, "SMTP_USE_SSL", False)
+
+    # User without password must not count as configured.
+    assert email_service.smtp_is_configured() is False
+
+    # Spaces copied from Google App Passwords must be stripped for Gmail.
+    monkeypatch.setattr(email_service.settings, "SMTP_PASSWORD", "abcd efgh ijkl mnop")
+    assert email_service.smtp_is_configured() is True
+
+    captured = {}
+
+    class DummySMTP:
+        def __init__(self, host, port, timeout=15):
+            captured["host"] = host
+            captured["port"] = port
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, tb):
+            return False
+
+        def ehlo(self):
+            captured["ehlo"] = True
+
+        def starttls(self, context=None):
+            captured["starttls"] = True
+
+        def login(self, user, password):
+            captured["login"] = (user, password)
+
+        def send_message(self, msg, from_addr=None, to_addrs=None):
+            captured["subject"] = msg["Subject"]
+            captured["to"] = to_addrs
+
+    monkeypatch.setattr(email_service.smtplib, "SMTP", DummySMTP)
+    ok = email_service.send_otp_email("user@example.com", "654321", "Alex", purpose="email_verification")
+    assert ok is True
+    assert captured["host"] == "smtp.gmail.com"
+    assert captured["port"] == 587
+    assert captured["starttls"] is True
+    assert captured["login"] == ("sender@gmail.com", "abcdefghijklmnop")
+    assert "verification code: 654321" in captured["subject"].lower()
+    assert captured["to"] == ["user@example.com"]
+
+
+def test_otp_persists_in_db_collection_across_cache_clear(api):
+    class PersistCol(FakeCollection):
+        def create_index(self, *args, **kwargs):
+            return "idx"
+
+        def replace_one(self, query, replacement, upsert=False):
+            for idx, doc in enumerate(self.docs):
+                if self._matches(doc, query):
+                    self.docs[idx] = dict(replacement)
+                    return SimpleNamespace(modified_count=1)
+            if upsert:
+                self.docs.append(dict(replacement))
+            return SimpleNamespace(modified_count=1)
+
+        def delete_one(self, query):
+            self.docs = [d for d in self.docs if not self._matches(d, query)]
+            return SimpleNamespace(deleted_count=1)
+
+    api.fake_db.otp_codes = PersistCol()
+    register(api)
+    otp = forgot(api).json()["dev_otp"]
+
+    # Simulate backend restart / uvicorn reload clearing in-memory otp_store.
+    auth.otp_store.clear()
+    res = verify(api, otp)
+    assert res.status_code == 200
+    assert res.json()["verified"] is True

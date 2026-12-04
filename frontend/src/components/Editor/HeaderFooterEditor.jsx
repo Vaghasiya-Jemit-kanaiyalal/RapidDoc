@@ -24,21 +24,37 @@ const asText = (v) => {
   return String(v);
 };
 
-// The backend stores the two ends of a header/footer in one string, separated by
-// a tab, and lays them out as real columns on the same line. Editing that as a
-// single textarea made it impossible to see which half was left and which was
-// right, and a literal tab is invisible in a textarea, so the split is surfaced
-// as two fields and rejoined on the way out.
+// The backend stores a header/footer line's sections in one tab-separated
+// string and lays them out as real columns: `left`, then an optional `center`,
+// then `right`. Editing that as a single textarea made it impossible to see
+// which part was which, and a literal tab is invisible in a textarea, so the
+// parts are surfaced as separate fields and rejoined on the way out.
+//
+// `split_3_parts` on the backend treats a two-part string as left/right and a
+// three-part one as left/center/right, so the join below mirrors exactly that
+// and never silently drops a third field (which the old two-column version did).
 const splitColumns = (value) => {
-  const [left = '', right = ''] = String(value || '').split('\t');
-  return { left: left.trim(), right: right.trim() };
+  const parts = String(value || '').split('\t');
+  if (parts.length >= 3) {
+    return {
+      left: parts[0].trim(),
+      center: parts[1].trim(),
+      right: parts.slice(2).join('\t').trim(),
+    };
+  }
+  if (parts.length === 2) {
+    return { left: parts[0].trim(), center: '', right: parts[1].trim() };
+  }
+  return { left: (parts[0] || '').trim(), center: '', right: '' };
 };
 
-const joinColumns = (left, right) => {
+const joinColumns = (left, center, right) => {
   const l = String(left || '').trim();
+  const c = String(center || '').trim();
   const r = String(right || '').trim();
-  if (l && r) return `${l}\t${r}`;
-  return l || r;
+  if (c) return `${l}\t${c}\t${r}`;
+  if (r) return `${l}\t${r}`;
+  return l;
 };
 
 const describeStyle = (style) => {
@@ -122,16 +138,18 @@ function TextField({ id, label, hint, value, onChange, onFocus, placeholder, ali
   );
 }
 
-// Left and right halves of one variant, sharing a single saved string. The right
-// half defaults to right-aligned because that is what a page number, an ID or a
-// date is, and left-aligning it against the left column would needlessly place it
-// mid-line on an A4 page.
-function ColumnFields({ zoneName, field, label, hint, value, onChange, onFocus, placeholderLeft, placeholderRight, fontName }) {
-  const { left, right } = splitColumns(value);
-  const side = (which) => ({ left: 'left', right: 'right' })[which];
-
+// Left, centre and right sections of one variant, sharing a single saved string.
+// Text that only fills the left and right fields stays a two-part line (left
+// flush left, right flush right); adding a centre field makes it a three-part
+// line, which the backend lays out as left / centre / right in both DOCX and PDF.
+function ColumnFields({ zoneName, field, label, hint, value, onChange, onFocus, placeholderLeft, placeholderCenter, placeholderRight, fontName }) {
+  const { left, center, right } = splitColumns(value);
   const write = (which, next) => {
-    onChange(joinColumns(which === 'left' ? next : left, which === 'right' ? next : right));
+    onChange(joinColumns(
+      which === 'left' ? next : left,
+      which === 'center' ? next : center,
+      which === 'right' ? next : right,
+    ));
   };
 
   return (
@@ -140,22 +158,33 @@ function ColumnFields({ zoneName, field, label, hint, value, onChange, onFocus, 
         {label}
         {hint && <span className="ml-1 font-normal text-slate-400">{hint}</span>}
       </span>
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <TextField
           id={`${zoneName}-${field}-left`}
           label="Left"
           value={left}
-          onFocus={() => onFocus(side('left'))}
+          onFocus={() => onFocus('left')}
           onChange={(v) => write('left', v)}
           placeholder={placeholderLeft}
           align="left"
           fontName={fontName}
         />
         <TextField
+          id={`${zoneName}-${field}-center`}
+          label="Center"
+          hint="(optional)"
+          value={center}
+          onFocus={() => onFocus('center')}
+          onChange={(v) => write('center', v)}
+          placeholder={placeholderCenter || 'Optional middle text'}
+          align="center"
+          fontName={fontName}
+        />
+        <TextField
           id={`${zoneName}-${field}-right`}
           label="Right"
           value={right}
-          onFocus={() => onFocus(side('right'))}
+          onFocus={() => onFocus('right')}
           onChange={(v) => write('right', v)}
           placeholder={placeholderRight}
           align="right"
@@ -166,17 +195,31 @@ function ColumnFields({ zoneName, field, label, hint, value, onChange, onFocus, 
   );
 }
 
-// A line using both columns is always written flush to the two margins; the
-// per-zone alignment only applies to lines that use just one of them. Previewing
-// such a line as centred would contradict what gets written.
-const previewAlign = (columns, align) =>
-  (columns.left && columns.right) ? 'left' : align;
+// A line using the centre section is centred by construction; a line using the
+// two outer sections is written flush to both margins; only a single-section
+// line follows the zone's alignment picker. Previewing any other way would
+// contradict what actually gets written.
+const previewAlign = (columns, align) => {
+  if (columns.center) return 'center';
+  return (columns.left && columns.right) ? 'left' : align;
+};
 
-// The PDF lays the two halves out on one line, flush to the edges of the text
-// column. Previewing them stacked, or run together as a single string, hid the
-// very layout being edited, so this mirrors the real arrangement.
+// Mirrors the real arrangement of the saved columns. Stacking them or running
+// them together hid the very layout being edited.
 function ColumnPreview({ columns, empty, align, style, className }) {
-  const hasText = Boolean(columns.left || columns.right);
+  const hasText = Boolean(columns.left || columns.center || columns.right);
+  const emptyHint = <span className="text-slate-300 italic">{empty}</span>;
+
+  if (columns.center) {
+    return (
+      <div className={`flex items-baseline gap-2 text-[10px] text-slate-600 min-h-[20px] ${className || ''}`}>
+        <span className="flex-1 min-w-0 truncate text-left" style={style}>{columns.left}</span>
+        <span className="flex-1 min-w-0 truncate text-center" style={style}>{columns.center}</span>
+        <span className="flex-1 min-w-0 truncate text-right" style={style}>{columns.right}</span>
+      </div>
+    );
+  }
+
   return (
     <div
       className={`flex items-baseline gap-3 text-[10px] text-slate-600 min-h-[20px] ${alignClass(align)} ${className || ''}`}
@@ -185,7 +228,7 @@ function ColumnPreview({ columns, empty, align, style, className }) {
         className={`min-w-0 truncate ${align === 'right' ? 'ml-auto text-right' : ''}`}
         style={style}
       >
-        {columns.left || (hasText ? '' : <span className="text-slate-300 italic">{empty}</span>)}
+        {columns.left || (hasText ? '' : emptyHint)}
       </span>
       <span className="min-w-0 truncate ml-auto text-right" style={style}>
         {columns.right}
@@ -244,10 +287,31 @@ export const HeaderFooterEditor = ({
 
   const fonts = ['Arial', 'Times New Roman', 'Calibri', 'Courier New', 'Helvetica'];
 
-  // What the preview should be drawn in: whatever is actually going to be written.
+  // What the preview should be drawn in: whatever is actually going to be
+  // written, falling back to each zone's own detected style. Header and footer
+  // are styled independently, so using one style for both misrepresented the
+  // other zone.
   const detectedStyle = variants?.header_style || variants?.footer_style || null;
   const detectedLabel = describeStyle(detectedStyle);
   const previewFont = fontName || detectedStyle?.font || undefined;
+
+  const styleFor = (detected) => ({
+    fontFamily: fontName || detected?.font || undefined,
+    fontSize: fontSize ? `${fontSize}pt` : detected?.size ? `${detected.size}pt` : undefined,
+    fontWeight: fontName ? undefined : detected?.bold ? 'bold' : undefined,
+    fontStyle: fontName ? undefined : detected?.italic ? 'italic' : undefined,
+    color: fontName ? undefined : detected?.color || undefined,
+  });
+  const headerPreviewStyle = styleFor(variants?.header_style);
+  const footerPreviewStyle = styleFor(variants?.footer_style);
+
+  const previewPages = [
+    { key: 'left', page: 2, label: 'Left page (even)' },
+    { key: 'right', page: 1, label: 'Right page (odd)' },
+  ];
+  if (header.firstPage || footer.firstPage) {
+    previewPages.push({ key: 'first', page: 1, label: 'First page' });
+  }
 
   const setZone = (zone, patch) => {
     const update = zone === 'header' ? setHeader : setFooter;
@@ -258,12 +322,15 @@ export const HeaderFooterEditor = ({
     const macro = MACROS[key];
     if (!macro) return;
     const zone = active.zone === 'header' ? header : footer;
-    const columns = splitColumns(zone[active.field]);
-    // A macro goes into whichever half was last focused, so the button does the
+    const { left, center, right } = splitColumns(zone[active.field]);
+    // A macro goes into whichever field was last focused, so the button does the
     // obvious thing without the user having to say "right column" out loud.
-    const next = active.side === 'right'
-      ? joinColumns(columns.left, columns.right ? `${columns.right} ${macro}` : macro)
-      : joinColumns(columns.left ? `${columns.left} ${macro}` : macro, columns.right);
+    const append = (text) => (text ? `${text} ${macro}` : macro);
+    const next = joinColumns(
+      active.side === 'left' ? append(left) : left,
+      active.side === 'center' ? append(center) : center,
+      active.side === 'right' ? append(right) : right,
+    );
     setZone(active.zone, { [active.field]: next });
   };
 
@@ -342,11 +409,13 @@ export const HeaderFooterEditor = ({
     const isHeader = zoneName === 'header';
     const showAlign = isHeader ? initialSection !== 'footer' : initialSection !== 'header';
 
-    // True when any line of this zone uses both columns, which is what decides
-    // whether the alignment picker below has any effect at all.
-    const splitsAnyLine = visibleFields(zone).some(
-      (f) => zone[f] && splitColumns(zone[f]).right.trim() !== ''
-    );
+    // True when any line of this zone uses more than one section (a centre
+    // and/or right part). Those lines are positioned by their tab/column stops,
+    // so the alignment picker below only affects single-section lines.
+    const splitsAnyLine = visibleFields(zone).some((f) => {
+      const columns = splitColumns(zone[f]);
+      return Boolean(columns.center || columns.right);
+    });
 
     return (
       <div className="space-y-2.5 pt-2">
@@ -386,7 +455,7 @@ export const HeaderFooterEditor = ({
                   even: sides && !zone.even ? zone.all || zone.odd : zone.even,
                   odd: sides && !zone.odd ? zone.all : zone.odd,
                 });
-                setActive({ zone: zoneName, field: sides ? 'odd' : 'all' });
+                setActive({ zone: zoneName, field: sides ? 'odd' : 'all', side: active.side || 'right' });
               }}
               className="w-3.5 h-3.5 rounded border-slate-300 text-blue-600 focus:ring-blue-400"
             />
@@ -639,47 +708,32 @@ export const HeaderFooterEditor = ({
           <div className="space-y-1.5 pt-2">
             <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Live Appearance Preview</span>
             <div className="bg-slate-100 rounded-2xl p-4 border border-slate-200">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {[
-                  { key: 'left', page: 2, label: 'Left page (even)' },
-                  { key: 'right', page: 1, label: 'Right page (odd)' },
-                ].map(({ key, page, label }) => {
-                  const headerText = header.firstPage && page === 1 ? header.first : null;
-                  const footerText = footer.firstPage && page === 1 ? footer.first : null;
-                  const shownHeader =
-                    headerText !== null
-                      ? headerText
-                      : previewText(header.sides ? (page % 2 ? header.odd : header.even) : header.all, { page });
-                  const shownFooter =
-                    footerText !== null
-                      ? footerText
-                      : previewText(footer.sides ? (page % 2 ? footer.odd : footer.even) : footer.all, { page });
+              <div className={`grid grid-cols-1 gap-3 ${previewPages.length > 2 ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
+                {previewPages.map(({ key, page, label }) => {
+                  const isFirst = key === 'first';
+                  const shownHeader = isFirst
+                    ? previewText(header.first, { page })
+                    : previewText(header.sides ? (page % 2 ? header.odd : header.even) : header.all, { page });
+                  const shownFooter = isFirst
+                    ? previewText(footer.first, { page })
+                    : previewText(footer.sides ? (page % 2 ? footer.odd : footer.even) : footer.all, { page });
                   const headerColumns = splitColumns(shownHeader);
                   const footerColumns = splitColumns(shownFooter);
-                  // Only claim a font in the preview when one is actually going to
-                  // be written; otherwise mirror what was detected so the preview
-                  // matches the saved result.
-                  const columnStyle = {
-                    fontFamily: previewFont,
-                    fontSize: fontSize ? `${fontSize}pt` : detectedStyle?.size ? `${detectedStyle.size}pt` : undefined,
-                    fontWeight: fontName ? undefined : detectedStyle?.bold ? 'bold' : undefined,
-                    fontStyle: fontName ? undefined : detectedStyle?.italic ? 'italic' : undefined,
-                    color: fontName ? undefined : detectedStyle?.color || undefined,
-                  };
 
                   return (
                     <div key={key} className="bg-white rounded-lg border border-slate-300/70 p-3 shadow-sm min-h-[130px] flex flex-col justify-between">
                       <div className="text-[9px] text-slate-400 mb-1 text-center font-semibold uppercase tracking-wider">
                         {label}
                       </div>
-                      {/* A line that fills both columns is written flush to the two
-                        margins whatever the alignment picker says, so the preview
-                        has to show it that way or it misrepresents the result. */}
+                      {/* Multi-section lines are written flush to their
+                        columns whatever the alignment picker says, so the
+                        preview has to show it that way or it misrepresents
+                        the result. */}
                       <ColumnPreview
                         columns={headerColumns}
                         empty="[No Header]"
                         align={previewAlign(headerColumns, headerAlign)}
-                        style={columnStyle}
+                        style={headerPreviewStyle}
                         className="pb-2 border-b border-dashed border-slate-200"
                       />
                       <div className="py-2 text-[9px] text-slate-300 text-center italic">
@@ -689,7 +743,7 @@ export const HeaderFooterEditor = ({
                         columns={footerColumns}
                         empty="[No Footer]"
                         align={previewAlign(footerColumns, footerAlign)}
-                        style={columnStyle}
+                        style={footerPreviewStyle}
                         className="pt-2 border-t border-dashed border-slate-200"
                       />
                     </div>

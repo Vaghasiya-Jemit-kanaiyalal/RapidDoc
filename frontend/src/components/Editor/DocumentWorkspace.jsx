@@ -106,6 +106,31 @@ const PageBand = ({ kind, values, onEdit }) => {
         chip: 'text-indigo-600 bg-indigo-100 border-indigo-200',
       };
 
+  // A saved header/footer stores its sections tab-separated. Rendering that as
+  // one text node collapsed the tabs and showed "Left Centre Right" bunched in
+  // the middle, which looked nothing like the page. Each line is laid out as its
+  // real columns instead, so the canvas matches what gets written.
+  const renderLine = (line, index) => {
+    const parts = String(line ?? '').split('\t');
+    if (parts.length === 1) {
+      return (
+        <div key={index} className="text-center">
+          {renderFieldMacros(line)}
+        </div>
+      );
+    }
+    const [left, center, right] = parts.length >= 3
+      ? [parts[0], parts[1], parts.slice(2).join('\t')]
+      : [parts[0], '', parts[1]];
+    return (
+      <div key={index} className="flex items-baseline gap-2">
+        <span className="flex-1 min-w-0 truncate text-left">{renderFieldMacros(left)}</span>
+        <span className="flex-1 min-w-0 truncate text-center">{renderFieldMacros(center)}</span>
+        <span className="flex-1 min-w-0 truncate text-right">{renderFieldMacros(right)}</span>
+      </div>
+    );
+  };
+
   return (
     <div
       onClick={onEdit}
@@ -119,7 +144,7 @@ const PageBand = ({ kind, values, onEdit }) => {
                      [display:-webkit-box] [-webkit-box-orient:vertical] [-webkit-line-clamp:2]
                      overflow-hidden break-words"
         >
-          {renderFieldMacros(primary)}
+          {String(primary).split('\n').map(renderLine)}
         </div>
       ) : (
         <span className="text-slate-400 italic text-[10px]">

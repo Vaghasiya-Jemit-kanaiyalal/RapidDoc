@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { 
   Mail, 
@@ -33,7 +33,7 @@ export const AuthSwitch = ({
     setIsSignUp(initialMode === 'register');
   }, [initialMode]);
 
-  const { login, register } = useAuth();
+  const { login, requestRegisterOtp, verifyRegisterOtp } = useAuth();
 
   // Sign In Form State
   const [loginEmail, setLoginEmail] = useState('');
@@ -52,6 +52,13 @@ export const AuthSwitch = ({
   const [regLoading, setRegLoading] = useState(false);
   const [regError, setRegError] = useState('');
   const [passwordStrength, setPasswordStrength] = useState(0);
+
+  // Sign Up Email OTP Verification Modal State
+  const [showRegOtpModal, setShowRegOtpModal] = useState(false);
+  const [regOtp, setRegOtp] = useState('');
+  const [regDevOtp, setRegDevOtp] = useState('');
+  const [regResendIn, setRegResendIn] = useState(0);
+  const [regOtpStatus, setRegOtpStatus] = useState({ loading: false, msg: '' });
 
   // Forgot Password Modal State
   const [showForgotModal, setShowForgotModal] = useState(false);
@@ -109,7 +116,29 @@ export const AuthSwitch = ({
     }
   };
 
-  // Handle Sign Up Submit
+  const sendSignupOtp = async () => {
+    const email = regEmail.trim().toLowerCase();
+    setRegDevOtp('');
+    const data = await requestRegisterOtp(regName.trim(), email, regPassword);
+    if (data.dev_otp) {
+      setRegDevOtp(data.dev_otp);
+      setRegOtp(data.dev_otp);
+      setRegOtpStatus({
+        loading: false,
+        msg: 'Email delivery is not configured on this server, so your OTP is shown below. In production it is sent to your inbox.',
+      });
+    } else {
+      setRegOtp('');
+      setRegOtpStatus({
+        loading: false,
+        msg: `A 6-digit verification OTP has been emailed to ${email}. It expires in ${Math.round((data.expires_in || 600) / 60)} minutes.`,
+      });
+    }
+    setRegResendIn(45);
+    setShowRegOtpModal(true);
+  };
+
+  // Handle Sign Up Submit — sends email verification OTP first
   const handleRegisterSubmit = async (e) => {
     e.preventDefault();
     setRegError('');
@@ -143,15 +172,60 @@ export const AuthSwitch = ({
 
     setRegLoading(true);
     try {
-      await register(regName.trim(), regEmail.trim(), regPassword);
-      if (onSuccess) onSuccess(true);
-      else if (onToggleMode) onToggleMode('dashboard');
+      await sendSignupOtp();
     } catch (err) {
-      setRegError(err.message || 'Registration failed. Please try a different email address.');
+      setRegError(err.message || 'Could not send verification OTP. Please try again.');
     } finally {
       setRegLoading(false);
     }
   };
+
+  const handleVerifyRegisterOtp = async (e) => {
+    e.preventDefault();
+    if (!regOtp || regOtp.length !== 6) {
+      setRegOtpStatus({ loading: false, msg: 'Please enter a valid 6-digit OTP.' });
+      return;
+    }
+
+    setRegOtpStatus({ loading: true, msg: '' });
+    try {
+      await verifyRegisterOtp(regName.trim(), regEmail.trim().toLowerCase(), regPassword, regOtp);
+      setShowRegOtpModal(false);
+      setRegOtp('');
+      setRegDevOtp('');
+      setRegResendIn(0);
+      setRegOtpStatus({ loading: false, msg: '' });
+      if (onNoticeDismiss) onNoticeDismiss();
+      if (onSuccess) onSuccess(true);
+      else if (onToggleMode) onToggleMode('dashboard');
+    } catch (err) {
+      setRegOtpStatus({
+        loading: false,
+        msg: err.message || 'Invalid or expired OTP. Please try again.',
+      });
+    }
+  };
+
+  const handleResendRegisterOtp = async (e) => {
+    e.preventDefault();
+    if (regResendIn > 0) return;
+    setRegOtpStatus({ loading: true, msg: '' });
+    try {
+      await sendSignupOtp();
+    } catch (err) {
+      setRegOtpStatus({
+        loading: false,
+        msg: err.message || 'Failed to resend OTP. Please try again.',
+      });
+    }
+  };
+
+  // Countdown for the Sign Up "Resend OTP" cooldown
+  useEffect(() => {
+    if (regResendIn <= 0) return undefined;
+    const timer = setTimeout(() => setRegResendIn((s) => Math.max(0, s - 1)), 1000);
+    return () => clearTimeout(timer);
+  }, [regResendIn]);
 
   // Countdown for the "Resend OTP" cooldown
   useEffect(() => {
@@ -881,6 +955,116 @@ export const AuthSwitch = ({
                   </div>
                 </form>
               )}
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* ═══════════════════════════════════════════════════════════════════════ */}
+      {/* SIGN UP EMAIL OTP VERIFICATION MODAL                                  */}
+      {/* ═══════════════════════════════════════════════════════════════════════ */}
+      <AnimatePresence>
+        {showRegOtpModal && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95, y: 10 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 10 }}
+              className="w-full max-w-md bg-white rounded-3xl p-7 shadow-2xl border border-slate-200 text-left relative"
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  setShowRegOtpModal(false);
+                  setRegOtp('');
+                  setRegDevOtp('');
+                  setRegResendIn(0);
+                  setRegOtpStatus({ loading: false, msg: '' });
+                }}
+                className="absolute top-5 right-5 p-1.5 rounded-xl text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+
+              <div className="flex items-center gap-3 mb-4">
+                <div className="w-10 h-10 rounded-2xl bg-indigo-50 border border-indigo-100 text-indigo-600 flex items-center justify-center shadow-2xs">
+                  <Mail className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-lg font-bold text-slate-900">Verify Your Email</h3>
+                  <p className="text-xs text-slate-500">
+                    Enter the 6-digit code sent to {regEmail.trim().toLowerCase()}
+                  </p>
+                </div>
+              </div>
+
+              <form onSubmit={handleVerifyRegisterOtp} className="space-y-4">
+                {regOtpStatus.msg && (
+                  <div className="p-3 bg-amber-50 border border-amber-200 text-amber-700 text-xs rounded-xl font-medium">
+                    {regOtpStatus.msg}
+                  </div>
+                )}
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">Enter 6-Digit OTP</label>
+                  <div className="relative">
+                    <KeyRound className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      placeholder="123456"
+                      maxLength={6}
+                      value={regOtp}
+                      onChange={(e) => setRegOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                      className="w-full pl-10 pr-4 py-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-brand-500 focus:ring-2 focus:ring-brand-500/10 outline-none transition tracking-widest text-center font-mono text-base"
+                      required
+                    />
+                  </div>
+                </div>
+
+                {regDevOtp && (
+                  <div className="p-3 bg-sky-50 border border-sky-200 rounded-xl">
+                    <p className="text-[11px] font-semibold text-sky-800 mb-1">Development mode — no email server configured</p>
+                    <p className="text-[11px] text-sky-700 leading-relaxed">
+                      Your OTP is <span className="font-mono font-bold tracking-widest text-sky-900">{regDevOtp}</span> (already filled in).
+                      Configure SMTP in <span className="font-mono">backend/.env</span> to send it by email instead.
+                    </p>
+                  </div>
+                )}
+
+                <div className="flex items-center justify-between pt-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowRegOtpModal(false);
+                      setRegOtp('');
+                      setRegDevOtp('');
+                      setRegOtpStatus({ loading: false, msg: '' });
+                    }}
+                    className="px-3 py-2 text-xs font-semibold text-slate-600 hover:text-slate-800 hover:bg-slate-100 rounded-xl transition cursor-pointer"
+                  >
+                    Back
+                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleResendRegisterOtp}
+                      disabled={regOtpStatus.loading || regResendIn > 0}
+                      className="px-3 py-2 text-xs font-semibold text-brand-700 hover:text-brand-800 hover:bg-brand-50 rounded-xl transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      {regResendIn > 0 ? `Resend in ${regResendIn}s` : 'Resend OTP'}
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={regOtpStatus.loading}
+                      className="px-5 py-2.5 text-xs font-bold text-white bg-brand-600 hover:bg-brand-700 rounded-xl shadow-xs transition cursor-pointer disabled:opacity-60"
+                    >
+                      {regOtpStatus.loading ? 'Verifying...' : 'Verify & Create Account'}
+                    </button>
+                  </div>
+                </div>
+              </form>
             </motion.div>
           </div>
         )}

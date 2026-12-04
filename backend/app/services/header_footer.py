@@ -26,13 +26,14 @@ body on documents with generous margins.
 
 import logging
 import re
+from collections import Counter
 from datetime import datetime
 
 import pymupdf as fitz  # PyMuPDF (the `fitz` alias is deprecated)
-from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_TAB_ALIGNMENT
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
-from docx.shared import Pt
+from docx.shared import Emu, Pt
 
 logger = logging.getLogger(__name__)
 
@@ -353,6 +354,98 @@ def band_rect(page, which: str):
                      width - EDGE_INSET, height - EDGE_INSET)
 
 
+def _repeat_key(text):
+    """Compare furniture while ignoring the numbers that legitimately change."""
+    return re.sub(r"\d+", "#", text.lower()).strip()
+
+
+def _bottom_rows(page, depth=160.0):
+    """``(y0, text)`` for each full line in the bottom ``depth`` of a page."""
+    top = max(0.0, page.rect.height - depth)
+    clip = fitz.Rect(EDGE_INSET, top,
+                     page.rect.width - EDGE_INSET, page.rect.height - EDGE_INSET)
+    rows = []
+    for block in page.get_text("dict", clip=clip).get("blocks", []):
+        for line in block.get("lines", []):
+            text = " ".join(
+                _span_text(span) for span in line.get("spans", [])
+            ).strip()
+            box = fitz.Rect(line["bbox"])
+            if text and box.y0 >= top:
+                rows.append((box.y0, text))
+    return rows
+
+
+def footer_furniture_top(doc, sample=6, depth=160.0, near=110.0):
+    """Where repeated bottom-of-page text starts, or ``None`` when there is none.
+
+    The nominal band is 45pt deep, but a document with a generous bottom margin
+    puts its footer higher than that: the proposal PDF's "Page 1 of 4" sits
+    55pt above the paper edge, so the editor neither showed it nor erased it and
+    a new footer was simply added *below* the old one. Widening the band blindly
+    would risk swallowing the last line of body text, so the extension is based
+    on evidence: a line that recurs near the bottom of most pages, with only its
+    digits varying, is furniture, not prose.
+    """
+    pages = list(doc)[:sample]
+    if len(pages) < 2:
+        return None
+
+    try:
+        return _footer_furniture_top(pages, depth, near)
+    except Exception as exc:  # pragma: no cover - defensive, one bad page
+        logger.debug("Footer band detection skipped: %s", exc)
+        return None
+
+
+def _footer_furniture_top(pages, depth, near):
+    # Only the bottom ``near`` points are candidates: a lone number higher up is
+    # far more likely to be a table cell or an equation number, and treating it
+    # as furniture would erase body content (this paper's body sits at y=633).
+    entries = []  # (page_index, y0, key, text)
+    counts = Counter()
+    for index, page in enumerate(pages):
+        seen = set()
+        for y0, text in _bottom_rows(page, depth):
+            if y0 < page.rect.height - near:
+                continue
+            key = _repeat_key(text)
+            entries.append((index, y0, key, text.strip()))
+            if key not in seen:
+                seen.add(key)
+                counts[key] += 1
+
+    threshold = max(2, (len(pages) * 3 + 4) // 5)
+
+    def furniture(key):
+        if counts[key] < threshold:
+            return False
+        # A row made only of digits is a page number only if the number tracks
+        # the page. Repeating "2026" verbatim on every page is more likely a
+        # footer's year, but repeating "1" is a table row number, not furniture.
+        if not any(char.isalpha() for char in key):
+            values = {text for _, _, k, text in entries if k == key}
+            return len(values) >= 2
+        return True
+
+    repeated = {key for key in counts if furniture(key)}
+    if not repeated:
+        return None
+
+    tops = [y0 for _, y0, key, _ in entries if key in repeated]
+    return min(tops) if tops else None
+
+
+def zone_rect(page, which, footer_top=None):
+    """The band to read or write, extended to furniture found above the nominal one."""
+    rect = band_rect(page, which)
+    if which == "footer" and footer_top is not None:
+        top = min(rect.y0, footer_top - 2.0)
+        if top < rect.y0:
+            rect = fitz.Rect(rect.x0, top, rect.x1, rect.y1)
+    return rect
+
+
 # Real headers often straddle the nominal 45pt line - the reference document's
 # runs from y=35.9 to y=49.2. Judging membership by the span's centre and
 # redacting its whole box keeps such a header replaceable without widening the
@@ -424,6 +517,41 @@ COLUMN_GAP_MIN = 18.0
 # 793.3, an eighth of a point apart, which is a baseline rounding difference
 # rather than a second row.
 ROW_TOLERANCE = 0.6
+
+
+def zone_words(page, rect, which="header", force_text=None):
+    """Words of a band, each carrying its span's font size.
+
+    A span is not the same thing as a column. Word and LibreOffice routinely emit
+    a whole footer line as one span with a long run of literal spaces between the
+    left text and the right text, so ``band_columns`` (which looks for a gap
+    *between* spans) sees a single span and flattens the two columns into one
+    string. Reading word boxes instead keeps the gap, so "DEPSTAR    Department
+    of Computer Science" round-trips as left and right instead of becoming one
+    centred line.
+    """
+    spans = zone_spans(page, rect, which, force_text)
+    if not spans:
+        return []
+
+    boxes = [(fitz.Rect(s["bbox"]), float(s.get("size") or 0)) for s in spans]
+    search = fitz.Rect(rect.x0 - 4, rect.y0 - CLIP_TOLERANCE,
+                       rect.x1 + 4, rect.y1 + CLIP_TOLERANCE)
+
+    words = []
+    for x0, y0, x1, y1, word, *_ in page.get_text("words", clip=search):
+        text = " ".join((word or "").split())
+        if not text:
+            continue
+        cx = (x0 + x1) / 2.0
+        cy = (y0 + y1) / 2.0
+        size = 0.0
+        for sbox, ssize in boxes:
+            if sbox.x0 - 1 <= cx <= sbox.x1 + 1 and sbox.y0 - 1 <= cy <= sbox.y1 + 1:
+                size = ssize
+                break
+        words.append({"bbox": (x0, y0, x1, y1), "text": text, "size": size})
+    return words
 
 
 def band_rows(spans):
@@ -503,7 +631,7 @@ def _page_number_field(cell, page_number, page_count):
 
 
 def band_text(page, which="header", page_number=None, page_count=None,
-              force_text=None):
+              force_text=None, rect=None):
     """The band's text as the editor should show it, sections joined by a tab.
 
     One extraction path, used by the reader, by the "apply to matching text
@@ -512,9 +640,14 @@ def band_text(page, which="header", page_number=None, page_count=None,
     searched with ``CLIP_TOLERANCE`` of slack, so a header sitting just outside
     the band was visible in the editor, failed to match when targeted, and was
     then drawn a second time on top of itself.
+
+    ``rect`` lets the caller supply a band that was extended for furniture
+    sitting above the nominal one (see ``zone_rect``).
     """
-    rect = band_rect(page, which)
-    rows = band_columns(zone_spans(page, rect, which, force_text))
+    rect = rect or band_rect(page, which)
+    # Word boxes, not span boxes: one span can hold several columns separated by
+    # literal spaces (see ``zone_words``).
+    rows = band_columns(zone_words(page, rect, which, force_text))
     if not rows:
         return ""
 
@@ -822,7 +955,11 @@ def _fits(page_rect, body, inner, fontsize, fontname, align):
                 lines = _written_lines(page, inner) if written >= 0 else 0
                 probe.close()
             except Exception:
-                return probe_size
+                # An empty/infinite box (possible when the body starts above the
+                # old header) cannot be laid out at any size. Reporting it as a
+                # fit let the writer call insert_textbox unprotected and abort
+                # the whole document, so this is a genuine "does not fit".
+                return None
 
             if written >= 0 and lines > 0 and (max_lines is None or lines <= max_lines):
                 return probe_size
@@ -831,8 +968,35 @@ def _fits(page_rect, body, inner, fontsize, fontname, align):
     return None
 
 
+def _ensure_box(box, page_height, min_height=8.0):
+    """Clamp a layout rectangle so it is finite, non-empty and on the page.
+
+    The band geometry is heuristic: on a document whose first lines are tall
+    enough to look like body text, the "body ceiling" can sit *above* the old
+    header, which produced a rectangle with a negative height. PyMuPDF refuses
+    such a box, and because the fit check treated the refusal as success the
+    error surfaced later and failed the entire save. Growing the box to at least
+    one line keeps the header on the page instead of dropping the request.
+    """
+    x0, y0, x1, y1 = box
+    if x1 <= x0:
+        x1 = x0 + 1.0
+    min_height = max(1.0, float(min_height))
+    limit = max(min_height, page_height - EDGE_INSET)
+    y0 = max(0.0, min(float(y0), limit - min_height))
+    y1 = float(y1)
+    # Always leave room for at least one line: a box clamped to a couple of
+    # points high is "non-empty" but still cannot lay any text out.
+    if y1 < y0 + min_height:
+        y1 = y0 + min_height
+    if y1 > limit:
+        y1 = limit
+        y0 = max(0.0, y1 - min_height)
+    return fitz.Rect(float(x0), y0, float(x1), y1)
+
+
 def _zone_box(page, rect, erased_box, which="header", fallback_column=None,
-              fontsize=DEFAULT_FONT_SIZE, body_ceiling=None):
+              fontsize=DEFAULT_FONT_SIZE, body_ceiling=None, wide=False):
     """The box a replacement header/footer is laid out in.
 
     ``insert_textbox`` writes downwards from the top of its rectangle, so the top
@@ -844,8 +1008,19 @@ def _zone_box(page, rect, erased_box, which="header", fallback_column=None,
 
     Growth is therefore added to the far edge, and the near edge stays put on both
     sides. Horizontally the box is the text column the document already uses.
+    ``wide`` widens that column to the body's when the replacement has more than
+    one section: a document whose old footer was a short centred "Page 3 of 4"
+    would otherwise squeeze a new "Confidential ... 4" into the same narrow strip
+    instead of placing it flush left and right.
     """
     left, right = text_column(page, which, erased_box, fallback_column)
+    if wide:
+        if fallback_column:
+            left = min(left, fallback_column[0])
+            right = max(right, fallback_column[1])
+        else:
+            left = min(left, FALLBACK_INSET)
+            right = max(right, page.rect.width - FALLBACK_INSET)
     height = page.rect.height
 
     # A band with nothing to replace can grow into the empty space above the body.
@@ -888,12 +1063,18 @@ def _zone_box(page, rect, erased_box, which="header", fallback_column=None,
                 # below the ceiling and let a long header be drawn over the first
                 # line of body text.
                 floor = min(floor, ceiling)
-            return fitz.Rect(left, baseline - ascent, right,
-                             min(floor, height - EDGE_INSET))
+            return _ensure_box(
+                (left, baseline - ascent, right,
+                 min(floor, height - EDGE_INSET)),
+                height, min_height=max(1.0, 1.6 * size),
+            )
 
         top = rect.y0
-        return fitz.Rect(left, top, right,
-                         min(top + max(ascent * 1.6, rect.height), height - EDGE_INSET))
+        return _ensure_box(
+            (left, top, right,
+             min(top + max(ascent * 1.6, rect.height), height - EDGE_INSET)),
+            height, min_height=max(1.0, 1.6 * size),
+        )
 
     if which == "header":
         top = erased_box.y0 - 2
@@ -902,11 +1083,17 @@ def _zone_box(page, rect, erased_box, which="header", fallback_column=None,
             floor = min(floor + ZONE_GROWTH, ceiling)
         else:
             floor += ZONE_GROWTH
-        return fitz.Rect(left, top, right, min(floor, height - EDGE_INSET))
+        return _ensure_box(
+            (left, top, right, min(floor, height - EDGE_INSET)),
+            height, min_height=max(1.0, 1.6 * float(fontsize)),
+        )
 
     top = erased_box.y0 - 2
     bottom = erased_box.y1 + ZONE_GROWTH
-    return fitz.Rect(left, top, right, min(bottom, height - EDGE_INSET))
+    return _ensure_box(
+        (left, top, right, min(bottom, height - EDGE_INSET)),
+        height, min_height=max(1.0, 1.6 * float(fontsize)),
+    )
 
 
 # How far a replacement may extend past the furniture it replaces. Enough for a
@@ -983,6 +1170,16 @@ def _zone_sections(text, page_number, page_count, title, filename):
             render(pdf_safe_text(right_raw), page_number, page_count, title, filename))
 
 
+def _uses_full_width(text, alignment):
+    """Whether a replacement should span the document's full text column.
+
+    Multi-section text is laid out left/center/right and needs the whole column;
+    a single section only needs it when the user chose left or right alignment,
+    because a centred line in a narrow old band is already where it belongs.
+    """
+    return "\t" in (text or "") or (alignment or "center").lower() in ("left", "right")
+
+
 def _zone_plan(sections, inner, alignment, fontname="helv", fontsize=10.0):
     """Which box and alignment each section of a band is written into."""
     left = sections.get("left", "")
@@ -1046,7 +1243,7 @@ def write_pdf_zone(page, rect, text, page_number, page_count, fontname,
     sections = dict(zip(("left", "center", "right"),
                         _zone_sections(text, page_number, page_count, title, filename)))
     inner = _zone_box(page, rect, erased_box, which, fallback_column, fontsize,
-                      body_ceiling)
+                      body_ceiling, wide=_uses_full_width(text, alignment))
     plan = _zone_plan(sections, inner, alignment, fontname, fontsize)
     if not any(sections.get(name, "").strip() for name, _, _ in plan):
         return False
@@ -1073,7 +1270,7 @@ def zone_fits(page, rect, text, erased_box, which, alignment, fontname, fontsize
     sections = dict(zip(("left", "center", "right"),
                         _zone_sections(text, page_number, page_count, title, filename)))
     inner = _zone_box(page, rect, erased_box, which, fallback_column, fontsize,
-                      body_ceiling)
+                      body_ceiling, wide=_uses_full_width(text, alignment))
     for name, box, align in _zone_plan(sections, inner, alignment, fontname, fontsize):
         body = sections.get(name, "")
         if not body.strip():
@@ -1116,6 +1313,7 @@ def apply_pdf_headers_footers(doc, spec: dict, fontname=None, fontsize=None,
     page_count = doc.page_count
     fallback_column = body_column(doc)
     top = body_top(doc)
+    footer_top = footer_furniture_top(doc)
     # The gap a new header may grow into, stopping short of the body. The footer
     # grows the other way, towards the paper edge, which has no such limit.
     body_ceiling = None if top is None else max(top - ZONE_GROWTH, 0.0)
@@ -1124,8 +1322,8 @@ def apply_pdf_headers_footers(doc, spec: dict, fontname=None, fontsize=None,
 
     for index, page in enumerate(doc):
         page_number = index + 1
-        for which, rect in (("header", band_rect(page, "header")),
-                            ("footer", band_rect(page, "footer"))):
+        for which in ("header", "footer"):
+            rect = zone_rect(page, which, footer_top)
             wanted = text_for_page(spec.get(which), page_number)
             if wanted is None:
                 continue
@@ -1220,46 +1418,78 @@ def _add_field_run(paragraph, name, placeholder=""):
     return result_run
 
 
-def _set_right_tab(paragraph, position_emu):
-    """Give a header/footer paragraph a right-aligned tab stop.
-
-    This is how Word expresses "left section here, right section there": text
-    before the tab is left at the margin and text after it is pushed flush right.
-    """
-    p_pr = paragraph._p.get_or_add_pPr()
-    for existing in p_pr.findall(qn("w:tabs")):
-        p_pr.remove(existing)
-
-    tabs = OxmlElement("w:tabs")
-    tab = OxmlElement("w:tab")
-    tab.set(qn("w:val"), "right")
-    tab.set(qn("w:pos"), str(int(position_emu)))
-    tabs.append(tab)
-    p_pr.append(tabs)
-
-
 def _add_tab_run(paragraph):
     run = paragraph.add_run()
     run._r.append(OxmlElement("w:tab"))
     return run
 
 
+def _apply_tab_stops(paragraph, stops):
+    """Set a header/footer paragraph's tab stops exactly, style included.
+
+    ``stops`` is a list of ``(position_emu, alignment)``.
+
+    Word merges the tab stops of the paragraph *style* with the paragraph's own,
+    so writing a single right tab left the Header style's 3.25in centre tab in
+    force. A two-section header's first tab therefore jumped to the middle of the
+    page and the right text landed there - which is exactly the broken layout the
+    editor used to produce.
+
+    Two details make this reliable:
+
+    * inherited positions are overridden with explicit ``clear`` entries, and
+    * positions are handed to python-docx as ``Emu`` objects, because ``w:pos``
+      is stored in twips. The old code wrote an EMU value straight into the
+      attribute, putting the stop roughly 4000 inches to the right where Word
+      simply ignored it.
+    """
+    tab_stops = paragraph.paragraph_format.tab_stops
+    tab_stops.clear_all()
+
+    wanted = {int(position): alignment for position, alignment in stops}
+    try:
+        inherited = [int(stop.position)
+                     for stop in paragraph.style.paragraph_format.tab_stops]
+    except Exception:
+        inherited = []
+
+    for position in inherited:
+        if position in wanted:
+            continue
+        try:
+            tab_stops.add_tab_stop(Emu(position), WD_TAB_ALIGNMENT.CLEAR)
+        except Exception:
+            pass
+
+    for position, alignment in sorted(wanted.items()):
+        try:
+            tab_stops.add_tab_stop(Emu(position), alignment)
+        except Exception:
+            pass
+
+
 def write_docx_paragraph(paragraph, text, font_name=None, font_size=None,
-                         alignment=None, title=""):
+                         alignment=None, title="", text_width=None):
     """Replace a header/footer paragraph's content, honouring field macros.
 
-    A tab in ``text`` splits it into a left and a right section. The paragraph
-    then carries a right-aligned tab stop, so the subject stays at the left
-    margin and the ID sits flush right - the layout Word produces when a student
-    types a tab between the two.
+    A tab in ``text`` splits it into a left, centre and right section. The
+    paragraph then carries matching tab stops, so the subject stays at the left
+    margin, the centre sits in the middle and the ID sits flush right - the
+    layout Word produces when someone types tabs between the three.
 
     The font is applied to every run, not only to the field runs. Applying it
     only inside the field branch meant the literal text of a header came out in
     whatever the document default happened to be, so choosing Times New Roman
     12pt in the editor changed the page number and left the words alone.
     """
-    for run in list(paragraph.runs):
-        run._r.getparent().remove(run._r)
+    # Empty the paragraph completely, keeping only its formatting properties.
+    # Removing just ``paragraph.runs`` left other children behind - notably a
+    # ``w:fldSimple`` page number from the old footer, which reappeared in front
+    # of the new text ("1Confidential") because it is not part of ``runs``.
+    paragraph_el = paragraph._p
+    for child in list(paragraph_el):
+        if child.tag != qn("w:pPr"):
+            paragraph_el.remove(child)
 
     if alignment and alignment.lower() in ALIGNMENTS:
         paragraph.alignment = ALIGNMENTS[alignment.lower()]
@@ -1281,24 +1511,17 @@ def write_docx_paragraph(paragraph, text, font_name=None, font_size=None,
             style(_add_field_run(paragraph, value,
                                  placeholder=field_value(value, 1, 1, title)))
 
-    margin = _right_margin_emu(paragraph)
+    if not text_width:
+        # Fall back to US Letter with 1in margins; a stop a little short still
+        # reads correctly rather than being parked off the page.
+        text_width = int(6.5 * 914400)
+    text_width = int(text_width)
+
     if center_raw:
-        p_pr = paragraph._p.get_or_add_pPr()
-        for existing in p_pr.findall(qn("w:tabs")):
-            p_pr.remove(existing)
-
-        tabs = OxmlElement("w:tabs")
-        tab_center = OxmlElement("w:tab")
-        tab_center.set(qn("w:val"), "center")
-        tab_center.set(qn("w:pos"), str(int(margin / 2)))
-        tabs.append(tab_center)
-
-        tab_right = OxmlElement("w:tab")
-        tab_right.set(qn("w:val"), "right")
-        tab_right.set(qn("w:pos"), str(int(margin)))
-        tabs.append(tab_right)
-        p_pr.append(tabs)
-
+        _apply_tab_stops(paragraph, [
+            (text_width // 2, WD_TAB_ALIGNMENT.CENTER),
+            (text_width, WD_TAB_ALIGNMENT.RIGHT),
+        ])
         emit(left_raw)
         _add_tab_run(paragraph)
         emit(center_raw)
@@ -1306,11 +1529,12 @@ def write_docx_paragraph(paragraph, text, font_name=None, font_size=None,
             _add_tab_run(paragraph)
             emit(right_raw)
     elif right_raw:
+        _apply_tab_stops(paragraph, [(text_width, WD_TAB_ALIGNMENT.RIGHT)])
         emit(left_raw)
         _add_tab_run(paragraph)
         emit(right_raw)
-        _set_right_tab(paragraph, margin)
     else:
+        _apply_tab_stops(paragraph, [])
         emit(text)
 
 
@@ -1333,29 +1557,6 @@ def part_style(part):
     return None, None
 
 
-def _right_margin_emu(paragraph):
-    """Position of the right text margin, for the right-aligned tab stop.
-
-    Taken from the section the header/footer belongs to so the right section
-    lines up with the body text rather than with the paper edge.
-    """
-    try:
-        # python-docx exposes the owning section through the header/footer part.
-        document_part = paragraph.part.part_related_by(
-            "http://schemas.openxmlformats.org/officeDocument/2006/relationships/document"
-        )
-        for section in document_part.document.sections:
-            width = section.page_width - section.left_margin - section.right_margin
-            if width:
-                return int(width)
-    except Exception:
-        pass
-
-    # Fall back to US Letter with 1in margins, which is what most of these
-    # reports use; a tab stop a little short still reads correctly.
-    return int(6.5 * 914400)
-
-
 def _single_paragraph(container):
     """A header/footer part reduced to exactly one empty paragraph.
 
@@ -1374,8 +1575,74 @@ def _single_paragraph(container):
     return keep
 
 
+def _field_macro(instruction):
+    """The ``{PAGE}``-style macro for a Word field instruction, if it has one."""
+    name = (instruction or "").strip().split(" ")[0].upper()
+    return "{" + name + "}" if name in FIELD_NAMES else None
+
+
+def _paragraph_text(paragraph):
+    """A header paragraph's text with Word fields rendered as editor macros.
+
+    ``paragraph.text`` drops the field instruction and keeps only the cached
+    result, so a PAGE field read back as page 1's literal "1". The editor then
+    showed a fixed number instead of ``{PAGE}`` and re-saving froze it onto every
+    page. Walking the runs keeps the macro. Unknown fields (TOC, IF, ...) fall
+    back to their cached result rather than disappearing.
+    """
+    out = []
+    state = None        # "instruction" while reading instrText, "result" after it
+    instruction = ""
+    macro = None
+
+    def add(text):
+        if text:
+            out.append(text)
+
+    nodes = (
+        node for node in paragraph._p.iter(qn("w:r"), qn("w:fldSimple"))
+        if not any(a.tag == qn("w:fldSimple") for a in node.iterancestors())
+    )
+    for node in nodes:
+        if node.tag == qn("w:fldSimple"):
+            name = node.get(qn("w:instr"))
+            resolved = _field_macro(name)
+            if resolved:
+                add(resolved)
+            else:
+                add("".join(node.itertext()).strip())
+            continue
+
+        for child in node.iterchildren():
+            tag = child.tag
+            if tag == qn("w:fldChar"):
+                kind = child.get(qn("w:fldCharType"))
+                if kind == "begin":
+                    state, instruction, macro = "instruction", "", None
+                elif kind == "separate":
+                    macro = _field_macro(instruction)
+                    state = "result"
+                    if macro:
+                        add(macro)
+                elif kind == "end":
+                    state, instruction, macro = None, "", None
+            elif tag == qn("w:instrText"):
+                if state == "instruction":
+                    instruction += child.text or ""
+            elif state == "result" and macro is not None:
+                # Known field: the macro already stands in for the cached value.
+                continue
+            elif tag == qn("w:t"):
+                add(child.text or "")
+            elif tag == qn("w:tab"):
+                add("\t")
+            elif tag in (qn("w:br"), qn("w:cr")):
+                add("\n")
+    return "".join(out)
+
+
 def _part_text(part):
-    return "\n".join(p.text for p in part.paragraphs).strip()
+    return "\n".join(_paragraph_text(p) for p in part.paragraphs).strip()
 
 
 def _all_parts(section, which):
@@ -1467,8 +1734,19 @@ def apply_docx_headers_footers(doc, spec: dict, font_name=None, font_size=None,
                 else:
                     run_font, run_size = font_name, font_size
 
+                # The tab stops that position the centre/right sections are
+                # measured from this section's text column, so a document with
+                # wider or narrower margins still lines up with its body text.
+                text_width = None
+                try:
+                    text_width = int(section.page_width
+                                     - section.left_margin
+                                     - section.right_margin)
+                except Exception:
+                    text_width = None
+
                 write_docx_paragraph(paragraph, wanted, run_font, run_size,
-                                     align, title)
+                                     align, title, text_width=text_width)
                 touched[which] += 1
 
     return touched
@@ -1612,6 +1890,40 @@ def read_docx_headers_footers(doc) -> dict:
         return result
 
 
+def _middle_page_number_column(doc, which, sample=8, footer_top=None):
+    """The middle column that is this page's number on every sampled page.
+
+    An outermost bare number is recognised per page by ``band_text``, but a
+    three-column band often centres the page number ("Left  {PAGE}  Right").
+    Read back literally, page 3's "3" and page 2's "2" look like two different
+    headers, so ``different_odd_even`` flips on and the editor pre-fills a
+    side-specific layout that the document never had. A bare number in the middle
+    is legitimately data (a year, a roll number), which is why it is not converted
+    blindly; it is only treated as a field when it tracks the page number across
+    pages.
+    """
+    checked = 0
+    matched = 0
+    for index, page in enumerate(doc):
+        if index >= sample:
+            break
+        rect = zone_rect(page, which, footer_top)
+        rows = band_columns(zone_words(page, rect, which))
+        if len(rows) != 1:
+            continue
+        cells = rows[0]
+        if len(cells) < 3:
+            continue
+        middle = cells[1].strip()
+        if not middle.isdigit():
+            continue
+        checked += 1
+        if int(middle) == index + 1:
+            matched += 1
+    # One page is a coincidence, not a pattern.
+    return 1 if checked >= 2 and matched == checked else None
+
+
 def read_pdf_headers_footers(doc) -> dict:
     """Report the header/footer bands of an open PDF, split by page side.
 
@@ -1640,13 +1952,25 @@ def read_pdf_headers_footers(doc) -> dict:
         odd_headers = []
         odd_footers = []
         page_count = doc.page_count
+        footer_top = footer_furniture_top(doc)
+        middle_field = {
+            which: _middle_page_number_column(doc, which, footer_top=footer_top)
+            for which in ("header", "footer")
+        }
 
         for index, page in enumerate(doc):
             page_number = index + 1
             for which in ("header", "footer"):
-                rect = band_rect(page, which)
+                rect = zone_rect(page, which, footer_top)
                 spans = zone_spans(page, rect, which)
-                text = band_text(page, which, page_number, page_count)
+                text = band_text(page, which, page_number, page_count, rect=rect)
+                if text and middle_field[which] is not None:
+                    cells = text.split("\t")
+                    if len(cells) >= 3:
+                        cells[1] = _page_number_field(
+                            cells[1], page_number, page_count,
+                        )
+                        text = "\t".join(cells)
                 if not text:
                     continue
 

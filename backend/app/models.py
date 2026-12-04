@@ -6,6 +6,10 @@ class UserRegister(BaseModel):
     password: str = Field(..., min_length=6, description="Password must be at least 6 characters")
     name: str = Field(..., min_length=2, description="Name must be at least 2 characters")
 
+
+class RegisterVerifyOTPRequest(UserRegister):
+    otp: str = Field(..., min_length=6, max_length=6, description="6-digit OTP code")
+
 class UserLogin(BaseModel):
     email: EmailStr
     password: str

@@ -71,6 +71,40 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
+  const requestRegisterOtp = async (name, email, password) => {
+    setError(null);
+    try {
+      return await safeFetchJson(`${API_URL}/auth/register/request-otp`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ name, email, password })
+      });
+    } catch (err) {
+      setError(err.message);
+      throw err;
+    }
+  };
+
+  const verifyRegisterOtp = async (name, email, password, otp) => {
+    setError(null);
+    try {
+      await safeFetchJson(`${API_URL}/auth/register/verify`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ name, email, password, otp })
+      });
+      await login(email, password);
+      return true;
+    } catch (err) {
+      setError(err.message);
+      throw err;
+    }
+  };
+
   const logout = () => {
     localStorage.removeItem('token');
     setToken(null);
@@ -78,7 +112,7 @@ export const AuthProvider = ({ children }) => {
   };
 
   return (
-    <AuthContext.Provider value={{ user, token, loading, error, login, register, logout, setError }}>
+    <AuthContext.Provider value={{ user, token, loading, error, login, register, requestRegisterOtp, verifyRegisterOtp, logout, setError }}>
       {children}
     </AuthContext.Provider>
   );

@@ -22,29 +22,33 @@ COLORS = ["white", "light blue", "light gray", "cream", "pale yellow",
 STYLES = ["bold and italic", "bold", "italic", "underlined"]  # longest first
 
 # --- header/footer new-text patterns ---------------------------------------
+# Patterns stop before page/part scope keywords to avoid capturing them as new_text
+_HF_STOP = r"(?:\s+(?:on|for|in)\s+(?:the\s+)?(?:page\s+\d+|first\s+page|cover\s+page|odd\s+pages?|even\s+pages?|all\s+pages?|every\s+page))?"
+_HF_PART_PREFIX = r"(?:first|1st|second|2nd|third|3rd|part\s*\d+|section\s*\d+|column\s*\d+|left|center|centre|middle|mid|right)\s+(?:part|section|column)\s+(?:of\s+)?"
+
 HEADER_NEW_TEXT_RES = [
     re.compile(
-        r"\bheader\b[\s\S]{0,30}?\b(?:to\s+say|to|as|into|be|should be)\s*[\"'“”]?(.+?)['\"“”]?\.?\s*$",
+        rf"\bheader\b[\s\S]{{0,30}}?\b(?:to\s+say|to|as|into|be|should be)\s*[\"'“”]?(.+?)['\"“”]?_HF_STOP\.?\s*$",
         re.IGNORECASE),
     re.compile(
-        r"\b(?:set|put|make)\b[\s\S]{0,20}?\bheader\b[\s\S]{0,20}?\b(?:to|as|into)\s*[\"'“”]?(.+?)['\"“”]?\.?\s*$",
+        rf"\b(?:set|put|make)\b[\s\S]{{0,20}}?\bheader\b[\s\S]{{0,20}}?\b(?:to|as|into)\s*[\"'“”]?(.+?)['\"“”]?_HF_STOP\.?\s*$",
         re.IGNORECASE),
-    re.compile(r"\b(?:change|edit|update|replace)\s+(?:the\s+)?header\s+(?:text\s+)?\b(?:to|with|to be|as)\s+[\"'“”]?(.+?)['\"“”]?\.?\s*$",
+    re.compile(rf"\b(?:change|edit|update|replace)\s+(?:the\s+)?(?:{_HF_PART_PREFIX})?header\s+(?:text\s+)?\b(?:to|with|to be|as)\s+[\"'“”]?(.+?)['\"“”]?_HF_STOP\.?\s*$",
                re.IGNORECASE),
-    re.compile(r"\bheader\b[\s\S]{0,25}?\bshould\s+(?:read|be|say)\s+[\"'“”]?(.+?)['\"“”]?\.?\s*$",
+    re.compile(rf"\bheader\b[\s\S]{{0,25}}?\bshould\s+(?:read|be|say)\s+[\"'“”]?(.+?)['\"“”]?_HF_STOP\.?\s*$",
                re.IGNORECASE),
 ]
 
 FOOTER_NEW_TEXT_RES = [
     re.compile(
-        r"\bfooter\b[\s\S]{0,30}?\b(?:to\s+say|to|as|into|be|should be)\s*[\"'“”]?(.+?)['\"“”]?\.?\s*$",
+        rf"\bfooter\b[\s\S]{{0,30}}?\b(?:to\s+say|to|as|into|be|should be)\s*[\"'“”]?(.+?)['\"“”]?_HF_STOP\.?\s*$",
         re.IGNORECASE),
     re.compile(
-        r"\b(?:set|put|make)\b[\s\S]{0,20}?\bfooter\b[\s\S]{0,20}?\b(?:to|as|into)\s*[\"'“”]?(.+?)['\"“”]?\.?\s*$",
+        rf"\b(?:set|put|make)\b[\s\S]{{0,20}}?\bfooter\b[\s\S]{{0,20}}?\b(?:to|as|into)\s*[\"'“”]?(.+?)['\"“”]?_HF_STOP\.?\s*$",
         re.IGNORECASE),
-    re.compile(r"\b(?:change|edit|update|replace)\s+(?:the\s+)?footer\s+(?:text\s+)?\b(?:to|with|to be|as)\s+[\"'“”]?(.+?)['\"“”]?\.?\s*$",
+    re.compile(rf"\b(?:change|edit|update|replace)\s+(?:the\s+)?(?:{_HF_PART_PREFIX})?footer\s+(?:text\s+)?\b(?:to|with|to be|as)\s+[\"'“”]?(.+?)['\"“”]?_HF_STOP\.?\s*$",
                re.IGNORECASE),
-    re.compile(r"\bfooter\b[\s\S]{0,25}?\bshould\s+(?:read|be|say)\s+[\"'“”]?(.+?)['\"“”]?\.?\s*$",
+    re.compile(rf"\bfooter\b[\s\S]{{0,25}}?\bshould\s+(?:read|be|say)\s+[\"'“”]?(.+?)['\"“”]?_HF_STOP\.?\s*$",
                re.IGNORECASE),
 ]
 
@@ -106,6 +110,32 @@ def _clean_new_text(value):
     return v.rstrip(" ,;:.").strip()
 
 
+def _extract_header_footer_parts(text: str, slots: dict) -> None:
+    """Extract part (1=left, 2=center, 3=right) and page scope from header/footer prompt."""
+    text_lower = text.lower()
+
+    # Part: 1 (left), 2 (center), 3 (right)
+    if re.search(r"\b(?:1st|first|part\s*1|section\s*1|column\s*1|left)\b", text_lower):
+        slots["part"] = 1
+    elif re.search(r"\b(?:2nd|second|part\s*2|section\s*2|column\s*2|cent(?:er|re)|middle|mid)\b", text_lower):
+        slots["part"] = 2
+    elif re.search(r"\b(?:3rd|third|part\s*3|section\s*3|column\s*3|right)\b", text_lower):
+        slots["part"] = 3
+
+    # Page scope
+    m = re.search(r"\bpage\s+(\d+)\b", text, re.I)
+    if m:
+        slots["page"] = int(m.group(1))
+    elif re.search(r"\b(?:on|for|in)?\s*(?:the\s+)?(?:first\s+page|cover\s+page)\b", text_lower):
+        slots["page"] = "first"
+    elif re.search(r"\b(?:on|for|in)?\s*(?:the\s+)?odd\s+pages?\b", text_lower):
+        slots["page"] = "odd"
+    elif re.search(r"\b(?:on|for|in)?\s*(?:the\s+)?even\s+pages?\b", text_lower):
+        slots["page"] = "even"
+    elif re.search(r"\b(?:on|for|in)?\s*(?:all\s+pages?|every\s+page)\b", text_lower):
+        slots["page"] = "all"
+
+
 def _clean_old_text(value):
     if not value:
         return value
@@ -148,15 +178,17 @@ def extract_slots(prompt: str, intent: str) -> dict:
                     slots["new_text"] = _clean_new_text(m.group(2))
                     break
 
-    # --- header / footer: extract the desired new text -----------------------
+    # --- header / footer: extract the desired new text, part, and page scope ---
     if intent == "change_header":
         new_text = _match_first(HEADER_NEW_TEXT_RES, text)
         if new_text:
             slots["new_text"] = _clean_new_text(new_text)
+        _extract_header_footer_parts(text, slots)
     elif intent == "change_footer":
         new_text = _match_first(FOOTER_NEW_TEXT_RES, text)
         if new_text:
             slots["new_text"] = _clean_new_text(new_text)
+        _extract_header_footer_parts(text, slots)
 
     # --- page number (digit or first/last/cover) -----------------------------
     m = re.search(r"\bpage\s+(\d+)\b", text, re.I)

@@ -1052,12 +1052,18 @@ def _local_intent_to_response(prompt: str, intent: str) -> dict:
         new_text = (slots.get("new_text") or "").strip()
         if not new_text:
             return None
-        return {
+        response = {
             "action": action,
             "intent": intent,
             "new_text": new_text,
             "engine": "local",
         }
+        # Include part and page if extracted
+        if "part" in slots:
+            response["part"] = slots["part"]
+        if "page" in slots:
+            response["page"] = slots["page"]
+        return response
     if action == "summarize":
         scope = SUMMARIZE_INTENTS[intent]
         return {

@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { downloadDocument, downloadFormats } from '../../utils/download';
 import { API_URL, getAuthHeaders, isAuthExpired } from '../../utils/api';
-import laodingEffect from '../../assets/laoding_effect.png';
 import { HeaderFooterEditor } from './HeaderFooterEditor';
 import { MarkdownRenderer } from './MarkdownRenderer';
 import { ImageResizeDialog } from './ImageResizeDialog';
@@ -17,8 +16,9 @@ import {
   RefreshCw, AlertTriangle, Save, Loader2, CheckCircle2,
   Send, ZoomIn, X, Wand2, History, ArrowRight, FileSignature, ArrowLeft,
   Sparkles, ListOrdered, Copy, Undo2, Redo2, ImageIcon, Paperclip, Ruler,
-  Layout, Table as TableIcon, Plus, Maximize2, Minimize2, Check, CheckCheck,
-  FileCode, ListChecks
+  Layout, Table as TableIcon, Plus, Maximize2, Check,
+  MessageSquare, Trash2, PanelRightOpen, PanelRightClose,
+  Bot, User
 } from 'lucide-react';
 
 const AI_STATUSES = [
@@ -425,10 +425,6 @@ export const DocumentWorkspace = ({ document: initialDoc, token, onBack, onHome 
   const [savingProgress, setSavingProgress] = useState(false);
 
 
-  // Log drawer state
-
-  const [showLogDrawer, setShowLogDrawer] = useState(false);
-
   // Display font settings (document canvas)
   const [fontName] = useState('Arial');
   const [fontSize] = useState(12);
@@ -548,6 +544,117 @@ export const DocumentWorkspace = ({ document: initialDoc, token, onBack, onHome 
     setTimeout(() => setCopiedPointIndex(null), 1500);
   };
   const [commandHistory, setCommandHistory] = useState([]); // conversation memory for universal command bar
+  const [rightTab, setRightTab] = useState('chat'); // 'chat' | 'history'
+  const [showAgentPanel, setShowAgentPanel] = useState(true);
+  const [chatMessages, setChatMessages] = useState([]);
+  const [chatsLoading, setChatsLoading] = useState(false);
+  const [clearingChats, setClearingChats] = useState(false);
+  const chatEndRef = useRef(null);
+
+  const fetchChats = useCallback(async () => {
+    if (!doc?.id) return;
+    setChatsLoading(true);
+    try {
+      const res = await fetch(`${API_URL}/documents/${doc.id}/chats`, {
+        headers: getAuthHeaders(),
+      });
+      if (isAuthExpired(res)) return;
+      if (res.ok) {
+        const data = await res.json();
+        const msgs = data.chats || [];
+        setChatMessages(msgs);
+        const turns = [];
+        for (const m of msgs) {
+          if (m.role === 'user') turns.push({ role: 'user', command: m.content });
+          else turns.push({ role: 'assistant', action: m.action || '', result: m.content });
+        }
+        setCommandHistory(turns);
+      }
+    } catch {
+      // non-fatal
+    } finally {
+      setChatsLoading(false);
+    }
+  }, [doc?.id]);
+
+  useEffect(() => {
+    setChatMessages([]);
+    setCommandHistory([]);
+    fetchChats();
+  }, [fetchChats]);
+
+  useEffect(() => {
+    if (rightTab === 'chat' && showAgentPanel) {
+      chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [chatMessages, aiProcessing, rightTab, showAgentPanel]);
+
+  const handleClearChats = async () => {
+    if (!doc?.id || clearingChats) return;
+    setClearingChats(true);
+    try {
+      const res = await fetch(`${API_URL}/documents/${doc.id}/chats`, {
+        method: 'DELETE',
+        headers: getAuthHeaders(),
+      });
+      if (res.ok) {
+        setChatMessages([]);
+        setCommandHistory([]);
+        setAiResult('');
+        setAiSummary(null);
+        setAiQuestions(null);
+        setAiChanges([]);
+        setAiInteractiveMode('none');
+      }
+    } catch {
+      // ignore
+    } finally {
+      setClearingChats(false);
+    }
+  };
+
+  const openChatPayloadAsSummary = (payload, fallbackTitle) => {
+    if (!payload) return;
+    if (payload.summary) {
+      setAiSummary(payload);
+    } else if (payload.rewritten_text) {
+      setAiSummary({
+        summary: `# Rewritten Text\n\n${payload.rewritten_text}`,
+        source: payload.source || 'document',
+        engine: payload.engine || 'local',
+      });
+    } else if (payload.keywords?.length) {
+      setAiSummary({
+        summary: `# Keyword Extraction\n\n${payload.keywords.map((k, idx) => `${idx + 1}. ${k}`).join('\n')}`,
+        source: payload.source || 'document',
+        engine: payload.engine || 'keyword_extractor',
+        key_points: payload.keywords,
+      });
+    } else if (payload.translated_text) {
+      setAiSummary({
+        summary: `# Translation: ${payload.target_language || 'Translated Text'}\n\n${payload.translated_text}`,
+        source: payload.source || 'document',
+        engine: payload.engine || 'gemini',
+      });
+    } else if (payload.answer || payload.notes) {
+      setAiSummary({
+        summary: payload.notes ? payload.notes : `# ${fallbackTitle || 'Document Analysis'}\n\n${payload.answer}`,
+        source: 'document',
+        engine: payload.engine || 'gemini',
+        key_points: payload.key_points || [],
+      });
+    }
+    setSummaryViewMode('executive');
+    setSummaryExpanded(true);
+  };
+
+  const openChatPayloadAsQuiz = (payload) => {
+    if (!payload?.questions?.length) return;
+    setAiQuestions(payload);
+    setQuizPicks({});
+    setQuizMode(false);
+  };
+
   const [activeSelection, setActiveSelection] = useState(null); // active selected text context
   const [selectionBubble, setSelectionBubble] = useState(null);
   const [activeTableState, setActiveTableState] = useState(null); // { tableIndex, row, col }
@@ -1414,28 +1521,61 @@ export const DocumentWorkspace = ({ document: initialDoc, token, onBack, onHome 
     }
   };
 
-  const handleAiSubmit = async (e) => {
+  const handleAiSubmit = async (e, overridePrompt = null) => {
     e?.preventDefault();
-    const prompt = aiPrompt.trim();
+    const prompt = (overridePrompt !== null ? overridePrompt : aiPrompt).trim();
     const attachedFile = promptImage?.file || null;
     if ((!prompt && !attachedFile) || aiProcessing) return;
+
+    setShowAgentPanel(true);
+    setRightTab('chat');
+    setSlashMenuOpen(false);
+
+    const userMsgId = `local-u-${Date.now()}`;
+    setChatMessages((prev) => [
+      ...prev,
+      {
+        id: userMsgId,
+        role: 'user',
+        content: prompt || (attachedFile ? `Attached image: ${attachedFile.name}` : ''),
+        selection: activeSelection,
+        has_image: !!attachedFile,
+        created_at: new Date().toISOString(),
+      },
+    ]);
 
     // Direct /image command support
     const lower = prompt.toLowerCase();
     if (lower === '/image' || lower === '/images' || lower === 'image' || lower === '/img') {
-      setAiPrompt('');
+      if (overridePrompt === null) setAiPrompt('');
       setShowImageModule(true);
       setAiProcessing(true);
       try {
         const imgs = await fetchImageInventory();
         const count = imgs.length;
-        setAiResult(
-          count > 0
-            ? `📸 Image Module: Detected ${count} image${count !== 1 ? 's' : ''} (numbered 1 to ${count}) in this document. Paste or select an image to replace.`
-            : 'No images detected in this document.'
-        );
+        const msg = count > 0
+          ? `Detected ${count} image${count !== 1 ? 's' : ''} (Image 1 to Image ${count}) in this document. Attach or paste a picture to replace.`
+          : 'No images detected in this document.';
+        setAiResult(msg);
+        setChatMessages((prev) => [
+          ...prev,
+          {
+            id: `local-a-${Date.now()}`,
+            role: 'assistant',
+            content: msg,
+            action: 'image_module',
+            engine: 'inspector',
+            payload: { action: 'image_module', count, images: imgs },
+            created_at: new Date().toISOString(),
+          },
+        ]);
       } catch (err) {
-        setAiResult(`Error loading images: ${err.message}`);
+        const errMsg = `Error loading images: ${err.message}`;
+        setAiResult(errMsg);
+        setChatMessages((prev) => [
+          ...prev,
+          { id: `local-e-${Date.now()}`, role: 'assistant', content: errMsg, action: 'error', created_at: new Date().toISOString() },
+        ]);
       } finally {
         setAiProcessing(false);
       }
@@ -1452,10 +1592,23 @@ export const DocumentWorkspace = ({ document: initialDoc, token, onBack, onHome 
         if (num >= 1) {
           const targetIndex = num - 1;
           setAiProcessing(true);
-          setAiPrompt('');
+          if (overridePrompt === null) setAiPrompt('');
           setAiResult(`Replacing Image ${num} with uploaded picture...`);
           try {
             await uploadPromptReplacement(targetIndex, attachedFile, prompt);
+            setChatMessages((prev) => [
+              ...prev,
+              {
+                id: `local-a-${Date.now()}`,
+                role: 'assistant',
+                content: `Updated Image ${num} in the document.`,
+                action: 'image_replaced',
+                engine: 'document',
+                payload: { action: 'image_replaced' },
+                created_at: new Date().toISOString(),
+              },
+            ]);
+            loadVersions();
           } finally {
             setAiProcessing(false);
           }
@@ -1465,7 +1618,7 @@ export const DocumentWorkspace = ({ document: initialDoc, token, onBack, onHome 
     }
 
     setAiProcessing(true);
-    setAiPrompt('');
+    if (overridePrompt === null) setAiPrompt('');
     setAiResult('');
     setAiInteractiveMode('none');
     setAiVariantGroups([]);
@@ -1522,6 +1675,20 @@ export const DocumentWorkspace = ({ document: initialDoc, token, onBack, onHome 
         ...prev,
         { role: 'user', command: prompt },
         { role: 'assistant', action: data.action, result: data.message || '' },
+      ]);
+
+      // Append assistant bubble immediately to persisted timeline
+      setChatMessages((prev) => [
+        ...prev,
+        {
+          id: `local-a-${Date.now()}`,
+          role: 'assistant',
+          content: data.message || '',
+          action: data.action,
+          engine: data.engine,
+          payload: data,
+          created_at: new Date().toISOString(),
+        },
       ]);
 
       if (data.action === 'image_module') {
@@ -1710,8 +1877,19 @@ export const DocumentWorkspace = ({ document: initialDoc, token, onBack, onHome 
       } else {
         setAiResult(data.message || 'I scanned your document. Try e.g. \'Change print to not print\' or \'Change the header to RapidDoc Report\'.');
       }
+      loadVersions();
     } catch (err) {
       setAiResult(`Error: ${err.message}`);
+      setChatMessages((prev) => [
+        ...prev,
+        {
+          id: `local-e-${Date.now()}`,
+          role: 'assistant',
+          content: err.message || 'AI command failed',
+          action: 'error',
+          created_at: new Date().toISOString(),
+        },
+      ]);
       if (err?.name !== 'AbortError') {
         setAiPrompt((current) => (current.trim() ? current : prompt));
       }
@@ -2007,39 +2185,68 @@ export const DocumentWorkspace = ({ document: initialDoc, token, onBack, onHome 
   }
 
   return (
-    <div className="flex flex-col h-screen bg-slate-50 overflow-hidden relative">
-      {/* Slim Top Bar */}
-      <div className="shrink-0 bg-white border-b border-slate-100 px-4 sm:px-6 py-2.5 flex justify-between items-center gap-3">
-        <div className="flex items-center gap-3 min-w-0">
+    <div className="flex flex-col h-screen bg-slate-100 overflow-hidden relative">
+      {/* Slim Enterprise Workspace Top Bar */}
+      <div className="shrink-0 bg-white border-b border-slate-200 px-3 sm:px-5 py-2 flex justify-between items-center gap-3 z-30">
+        <div className="flex items-center gap-2.5 min-w-0">
           <button
             onClick={onBack || onHome}
-            className="flex items-center gap-1.5 px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-extrabold rounded-full text-xs transition border border-slate-200 shadow-xs shrink-0 cursor-pointer"
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-lg text-xs transition border border-slate-200 shrink-0 cursor-pointer"
             title="Back to Dashboard"
           >
-            <ArrowLeft className="w-4 h-4 text-slate-700" />
-            <span>Back</span>
+            <ArrowLeft className="w-3.5 h-3.5 text-slate-700" />
+            <span className="hidden sm:inline">Dashboard</span>
           </button>
-          <div className={`p-2 rounded-xl shrink-0 ${
-            doc.file_type === 'pdf' ? 'bg-red-50 text-red-600' : 'bg-blue-50 text-blue-600'
+          <div className={`p-1.5 rounded-lg shrink-0 ${
+            doc.file_type === 'pdf' ? 'bg-red-50 text-red-600 border border-red-100' : 'bg-blue-50 text-blue-600 border border-blue-100'
           }`}>
             <FileText className="w-4 h-4" />
           </div>
           <div className="text-left min-w-0">
-            <h2 className="font-bold text-slate-800 text-sm truncate">{doc.name}</h2>
-            <span className="text-[9px] uppercase font-bold text-slate-400">{doc.file_type} File</span>
-            {doc.has_edited_version && (
-              <span className="text-[8px] font-bold uppercase tracking-wider text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded-md ml-1">
-                Edited copy • original saved
-              </span>
-            )}
+            <div className="flex items-center gap-2">
+              <h2 className="font-bold text-slate-900 text-xs sm:text-sm truncate max-w-[140px] sm:max-w-[260px]" title={doc.name}>{doc.name}</h2>
+              <span className="text-[9px] uppercase font-bold text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded">{doc.file_type}</span>
+              {doc.has_edited_version && (
+                <span className="hidden md:inline-block text-[9px] font-bold uppercase tracking-wider text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded">
+                  Edited copy
+                </span>
+              )}
+            </div>
           </div>
         </div>
-        <div className="flex items-center gap-2 shrink-0">
+
+        {/* Center View Mode Segmented Switcher */}
+        <div className="hidden md:flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200/80 shrink-0">
+          <button
+            onClick={() => { setViewMode('full'); refreshFullPreview(); }}
+            className={`px-3 py-1 font-bold rounded-lg text-[11px] flex items-center gap-1.5 transition cursor-pointer ${
+              viewMode === 'full'
+                ? 'bg-white text-slate-900 shadow-xs'
+                : 'text-slate-500 hover:text-slate-900'
+            }`}
+          >
+            <ZoomIn className="w-3.5 h-3.5 text-brand-600" />
+            <span>Live Preview</span>
+          </button>
+          <button
+            onClick={() => setViewMode('edit')}
+            className={`px-3 py-1 font-bold rounded-lg text-[11px] flex items-center gap-1.5 transition cursor-pointer ${
+              viewMode === 'edit'
+                ? 'bg-white text-slate-900 shadow-xs'
+                : 'text-slate-500 hover:text-slate-900'
+            }`}
+          >
+            <FileText className="w-3.5 h-3.5 text-brand-600" />
+            <span>Interactive Editor</span>
+          </button>
+        </div>
+
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           {downloadError && (
             <button
               onClick={() => setDownloadError('')}
               title={downloadError}
-              className="flex items-center gap-1.5 px-3 py-2 bg-red-50 border border-red-200 text-red-700 font-semibold rounded-xl text-[10px] max-w-[220px] transition hover:bg-red-100"
+              className="flex items-center gap-1.5 px-2.5 py-1.5 bg-red-50 border border-red-200 text-red-700 font-semibold rounded-lg text-[10px] max-w-[160px] transition hover:bg-red-100"
             >
               <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
               <span className="truncate">{downloadError}</span>
@@ -2047,52 +2254,52 @@ export const DocumentWorkspace = ({ document: initialDoc, token, onBack, onHome 
           )}
           <button
             onClick={() => setPageSetupOpen(true)}
-            className="flex items-center gap-1.5 px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs transition border border-slate-200 shadow-xs cursor-pointer"
+            className="hidden xl:flex items-center gap-1.5 px-2.5 py-1.5 bg-white hover:bg-slate-50 text-slate-700 font-semibold rounded-lg text-xs transition border border-slate-200 cursor-pointer"
             title="Configure Page Setup & Layout"
           >
-            <Layout className="w-3.5 h-3.5 text-slate-600" />
+            <Layout className="w-3.5 h-3.5 text-slate-500" />
             <span>Page Setup</span>
           </button>
           {doc.file_type === 'docx' && (
             <button
               onClick={handleInsertTable}
               disabled={tableMutating}
-              className="flex items-center gap-1.5 px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs transition border border-slate-200 shadow-xs cursor-pointer disabled:opacity-50"
+              className="hidden xl:flex items-center gap-1.5 px-2.5 py-1.5 bg-white hover:bg-slate-50 text-slate-700 font-semibold rounded-lg text-xs transition border border-slate-200 cursor-pointer disabled:opacity-50"
               title="Insert a Table into the document"
             >
-              <TableIcon className="w-3.5 h-3.5 text-slate-600" />
+              <TableIcon className="w-3.5 h-3.5 text-slate-500" />
               <span>+ Table</span>
             </button>
           )}
           <button
             onClick={() => { setHfInitialSection('both'); setHfModalOpen(true); }}
-            className="flex items-center gap-1.5 px-3.5 py-2 bg-gradient-to-r from-blue-50 to-indigo-50 hover:from-blue-100 hover:to-indigo-100 border border-blue-200/80 text-blue-700 font-bold rounded-xl text-xs transition shadow-xs"
+            className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 bg-white hover:bg-blue-50 border border-slate-200 hover:border-blue-200 text-slate-700 hover:text-blue-700 font-semibold rounded-lg text-xs transition cursor-pointer"
             title="Edit Document Header & Footer"
           >
-            <FileSignature className="w-3.5 h-3.5 text-blue-600" />
-            <span>Header & Footer</span>
+            <FileSignature className="w-3.5 h-3.5 text-brand-600" />
+            <span className="hidden lg:inline">Header &amp; Footer</span>
             {(headerFooter.headers.length > 0 || headerFooter.footers.length > 0) && (
-              <span className="w-2 h-2 rounded-full bg-blue-600 animate-pulse" />
+              <span className="w-1.5 h-1.5 rounded-full bg-brand-600" />
             )}
           </button>
           <button
             onClick={handlePreview}
             disabled={previewLoading}
-            className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold rounded-xl text-xs flex items-center gap-2 shadow-sm transition"
-            title="Generate a live PDF preview of this document"
+            className="hidden sm:flex px-2.5 py-1.5 bg-white hover:bg-slate-50 border border-slate-200 disabled:opacity-50 text-slate-700 font-semibold rounded-lg text-xs items-center gap-1.5 transition cursor-pointer"
+            title="Open PDF preview modal"
           >
             {previewLoading ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-brand-600" />
             ) : (
-              <ZoomIn className="w-3.5 h-3.5" />
+              <Maximize2 className="w-3.5 h-3.5 text-slate-500" />
             )}
-            <span>{previewLoading ? 'Generating...' : 'Preview PDF'}</span>
+            <span className="hidden lg:inline">Popout</span>
           </button>
           <div className="relative">
             <button
               onClick={() => setDownloadMenuOpen(o => !o)}
               disabled={!!downloading}
-              className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:bg-emerald-400 disabled:cursor-wait text-white font-semibold rounded-xl text-xs flex items-center gap-2 shadow-sm transition"
+              className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:bg-emerald-400 disabled:cursor-wait text-white font-bold rounded-lg text-xs flex items-center gap-1.5 shadow-2xs transition cursor-pointer"
               title="Download the document"
             >
               {downloading ? (
@@ -2103,7 +2310,7 @@ export const DocumentWorkspace = ({ document: initialDoc, token, onBack, onHome 
               <span>
                 {downloading
                   ? (downloadStage === 'preparing' ? 'Preparing…' : 'Downloading…')
-                  : 'Download'}
+                  : 'Export'}
               </span>
               {!downloading && <ChevronDown className={`w-3.5 h-3.5 transition ${downloadMenuOpen ? 'rotate-180' : ''}`} />}
             </button>
@@ -2156,192 +2363,173 @@ export const DocumentWorkspace = ({ document: initialDoc, token, onBack, onHome 
             )}
           </div>
           <button
-            onClick={() => setShowLogDrawer(!showLogDrawer)}
-            className={`p-2 rounded-xl text-xs font-bold border transition ${
-              showLogDrawer ? 'bg-blue-50 text-blue-600 border-blue-200' : 'bg-slate-50 text-slate-500 border-slate-200 hover:bg-slate-100'
+            onClick={() => setShowAgentPanel(o => !o)}
+            className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border transition flex items-center gap-1.5 cursor-pointer ${
+              showAgentPanel
+                ? 'bg-brand-50 text-brand-700 border-brand-200'
+                : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
             }`}
-            title="Toggle Edit Log Sidebar"
+            title={showAgentPanel ? 'Hide AI Agent Sidebar' : 'Show AI Agent Sidebar'}
           >
-            <History className="w-4 h-4" />
+            {showAgentPanel ? <PanelRightClose className="w-3.5 h-3.5" /> : <PanelRightOpen className="w-3.5 h-3.5" />}
+            <span className="hidden sm:inline">AI Agent</span>
           </button>
         </div>
       </div>
 
-      {/* Main area: centered Word-style document + right logs sidebar */}
-      <div className="flex-grow flex min-h-0">
-        {/* Word-style document canvas */}
-        <div className="flex-grow overflow-y-auto">
-          <div className="max-w-6xl mx-auto w-full px-3 sm:px-6 py-4">
-            {/* Editor/Content Area */}
-            <div className="relative bg-slate-100 rounded-[24px] shadow-inner p-3 sm:p-5 flex flex-col min-h-[500px]">
-              <div className="flex justify-between items-center gap-3 mb-3 pb-2 border-b border-slate-200">
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">
-                    {viewMode === 'full'
-                      ? 'Live Document Preview'
-                      : 'Interactive Edit Mode'}
+      {/* Main Agent Split-Pane Layout: Left = Full Document Canvas, Right = AI Chat & History */}
+      <div className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden">
+        {/* LEFT PANE: Full-Height Document Preview & Interactive Editor */}
+        <div className="flex-1 min-w-0 min-h-0 flex flex-col bg-slate-100 relative">
+          {/* Mobile View Switcher + Edit Alert Strip */}
+          {(doc.file_type === 'pdf' || Object.keys(pendingEdits).length > 0 || Object.keys(savedEdits).length > 0 || aiChanges.length > 0) && (
+            <div className="shrink-0 bg-white/95 backdrop-blur-sm border-b border-slate-200 px-4 py-2 flex flex-wrap items-center justify-between gap-2 z-10">
+              <div className="flex items-center gap-2 flex-wrap">
+                {doc.file_type === 'pdf' && (
+                  <span className="text-[10px] text-amber-700 bg-amber-50 border border-amber-200/70 px-2 py-0.5 rounded-md font-bold flex items-center gap-1">
+                    <AlertTriangle className="w-3 h-3 shrink-0" />
+                    <span>PDF Bounding Box Safe-Edit</span>
                   </span>
-                  {doc.file_type === 'pdf' && (
-                    <span className="text-[9px] text-amber-600 bg-amber-50 px-2 py-0.5 rounded-md font-bold uppercase flex items-center gap-1">
-                      <AlertTriangle className="w-3 h-3" />
-                      <span>Bounding Box Constraints Active</span>
-                    </span>
-                  )}
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    onClick={() => { setViewMode('full'); refreshFullPreview(); }}
-                    className={`px-3 py-1.5 font-bold rounded-xl text-[11px] flex items-center gap-1.5 transition shrink-0 ${
-                      viewMode === 'full'
-                        ? 'bg-blue-600 text-white shadow-md shadow-blue-500/20'
-                        : 'bg-slate-200 hover:bg-slate-300 text-slate-700'
-                    }`}
-                  >
-                    <ZoomIn className="w-3.5 h-3.5" />
-                    <span>Live Document Preview</span>
-                  </button>
-                  <button
-                    onClick={() => setViewMode('edit')}
-                    className={`px-3 py-1.5 font-bold rounded-xl text-[11px] flex items-center gap-1.5 transition shrink-0 ${
-                      viewMode === 'edit'
-                        ? 'bg-blue-600 text-white shadow-md shadow-blue-500/20'
-                        : 'bg-slate-200 hover:bg-slate-300 text-slate-700'
-                    }`}
-                  >
-                    <FileText className="w-3.5 h-3.5" />
-                    <span>Interactive Edit Mode</span>
-                  </button>
-                </div>
+                )}
+                {Object.keys(pendingEdits).length > 0 && (
+                  <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold border border-amber-300">
+                    {Object.keys(pendingEdits).length} Unsaved Edit(s)
+                  </span>
+                )}
+                {aiChanges.length > 0 && (
+                  <span className="px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 text-[10px] font-bold border border-indigo-300">
+                    {aiChanges.length} AI Change(s) Applied
+                  </span>
+                )}
+                {Object.keys(savedEdits).length > 0 && (
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold border border-emerald-300">
+                    {Object.keys(savedEdits).length} Saved
+                  </span>
+                )}
               </div>
 
-              {/* Active Document Changes Banner & Diff Inspector */}
-              {(Object.keys(pendingEdits).length > 0 || Object.keys(savedEdits).length > 0 || aiChanges.length > 0) && (
-                <div className="my-2.5 bg-white/95 backdrop-blur-sm border border-slate-200/90 rounded-xl p-3 shadow-xs transition duration-200">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <span className="flex h-2.5 w-2.5 rounded-full bg-amber-500 animate-pulse" />
-                      <span className="text-xs font-bold text-slate-800">
-                        Document Modifications:
-                      </span>
-                      <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
-                        {Object.keys(pendingEdits).length > 0 && (
-                          <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold border border-amber-300">
-                            ✏️ {Object.keys(pendingEdits).length} Pending Edit(s)
-                          </span>
-                        )}
-                        {aiChanges.length > 0 && (
-                          <span className="px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 font-bold border border-indigo-300">
-                            🤖 {aiChanges.length} AI Brain Change(s)
-                          </span>
-                        )}
-                        {Object.keys(savedEdits).length > 0 && (
-                          <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold border border-emerald-300">
-                            ✅ {Object.keys(savedEdits).length} Saved Edit(s)
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      {viewMode === 'full' ? (
-                        <button
-                          onClick={() => setViewMode('edit')}
-                          className="text-[11px] font-bold text-blue-600 hover:text-blue-700 bg-blue-50 hover:bg-blue-100 px-2.5 py-1 rounded-lg transition border border-blue-200"
-                        >
-                          Review in Interactive Editor →
-                        </button>
-                      ) : (
-                        Object.keys(pendingEdits).length > 0 && (
-                          <button
-                            onClick={handleSaveEdits}
-                            disabled={savingEdits}
-                            className="text-[11px] font-bold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50 px-3 py-1 rounded-lg transition shadow-xs flex items-center gap-1"
-                          >
-                            {savingEdits ? <Loader2 className="w-3 h-3 animate-spin" /> : <Save className="w-3 h-3" />}
-                            <span>Save {Object.keys(pendingEdits).length} Edit(s)</span>
-                          </button>
-                        )
-                      )}
-                    </div>
-                  </div>
-                </div>
-              )}
+              <div className="flex items-center gap-2">
+                {viewMode === 'full' && (Object.keys(pendingEdits).length > 0 || Object.keys(savedEdits).length > 0) ? (
+                  <button
+                    onClick={() => setViewMode('edit')}
+                    className="text-[11px] font-bold text-brand-600 hover:text-brand-700 bg-brand-50 hover:bg-brand-100 px-2.5 py-1 rounded-lg transition border border-brand-200 cursor-pointer"
+                  >
+                    Open Interactive Editor →
+                  </button>
+                ) : (
+                  Object.keys(pendingEdits).length > 0 && (
+                    <button
+                      onClick={handleSaveEdits}
+                      disabled={savingEdits}
+                      className="text-[11px] font-bold text-white bg-brand-600 hover:bg-brand-700 disabled:opacity-50 px-3 py-1 rounded-lg transition shadow-xs flex items-center gap-1 cursor-pointer"
+                    >
+                      {savingEdits ? <Loader2 className="w-3 h-3 animate-spin" /> : <Save className="w-3 h-3" />}
+                      <span>Save {Object.keys(pendingEdits).length} Edit(s)</span>
+                    </button>
+                  )
+                )}
+              </div>
+            </div>
+          )}
 
+          {/* Mobile Mode Toggle Bar */}
+          <div className="md:hidden shrink-0 bg-white border-b border-slate-200 px-3 py-1.5 flex items-center gap-2">
+            <button
+              onClick={() => { setViewMode('full'); refreshFullPreview(); }}
+              className={`flex-1 py-1 font-bold rounded-lg text-[11px] flex items-center justify-center gap-1 ${
+                viewMode === 'full' ? 'bg-brand-600 text-white' : 'bg-slate-100 text-slate-700'
+              }`}
+            >
+              <ZoomIn className="w-3 h-3" /> Live Preview
+            </button>
+            <button
+              onClick={() => setViewMode('edit')}
+              className={`flex-1 py-1 font-bold rounded-lg text-[11px] flex items-center justify-center gap-1 ${
+                viewMode === 'edit' ? 'bg-brand-600 text-white' : 'bg-slate-100 text-slate-700'
+              }`}
+            >
+              <FileText className="w-3 h-3" /> Interactive Editor
+            </button>
+          </div>
+
+          {/* Full-Height Document Content Viewport */}
+          <div className="flex-1 min-h-0 flex flex-col relative overflow-hidden">
             {viewMode === 'full' ? (
-              <div className="flex-grow overflow-y-auto h-[calc(100vh-250px)] min-h-[500px] rounded-xl bg-slate-300/40 p-2 sm:p-3">
+              <div className="flex-1 min-h-0 flex flex-col p-2 sm:p-3 bg-slate-200/70">
                 {fullPreviewError ? (
-                  <div className="flex flex-col items-center justify-center text-center p-6 min-h-[300px]">
+                  <div className="flex-1 flex flex-col items-center justify-center text-center p-6 bg-white rounded-2xl border border-slate-200">
                     <AlertTriangle className="w-8 h-8 text-red-500 mb-2" />
                     <p className="text-sm font-bold text-slate-800 mb-1">Preview unavailable</p>
                     <p className="text-xs text-slate-500 mb-4">{fullPreviewError}</p>
                     <button
                       onClick={refreshFullPreview}
-                      className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs flex items-center gap-1.5 transition"
+                      className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs flex items-center gap-1.5 transition cursor-pointer"
                     >
                       <RefreshCw className="w-3.5 h-3.5" />
                       <span>Retry</span>
                     </button>
                   </div>
                 ) : fullPreviewLoading && !fullPreviewUrl ? (
-                  <div className="flex flex-col items-center justify-center gap-2 min-h-[300px] text-slate-500">
+                  <div className="flex-1 flex flex-col items-center justify-center gap-3 text-slate-500 bg-white rounded-2xl border border-slate-200 p-6">
                     <PreviewSkeleton />
-                    <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-wider">
-                      <Loader2 className="w-3 h-3 animate-spin" />
+                    <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider">
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-brand-600" />
                       <span>
-                        Rendering preview{fullPreviewElapsed > 0 ? ` - ${fullPreviewElapsed}s` : '...'}
+                        Rendering document{fullPreviewElapsed > 0 ? ` — ${fullPreviewElapsed}s` : '...'}
                       </span>
                     </div>
                     {fullPreviewElapsed > 8 && (
-                      <p className="text-[10px] text-slate-400 max-w-[240px] text-center">
-                        First preview of a Word file takes a moment while it is
-                        converted. It is cached, so reopening is instant.
+                      <p className="text-[11px] text-slate-400 max-w-[260px] text-center">
+                        First preview conversion is cached automatically for instant reopening.
                       </p>
                     )}
                   </div>
                 ) : fullPreviewUrl ? (
                   <iframe
                     src={fullPreviewUrl}
-                    title="Full Document"
-                    className="w-full h-full min-h-[500px] bg-white rounded-lg shadow-lg border border-slate-200"
+                    title="Full Document Preview"
+                    className="w-full h-full flex-1 bg-white rounded-xl shadow-sm border border-slate-300/70"
                   />
                 ) : (
-                  <PreviewSkeleton />
+                  <div className="flex-1 flex items-center justify-center bg-white rounded-2xl border border-slate-200">
+                    <PreviewSkeleton />
+                  </div>
                 )}
                 {fullPreviewLoading && fullPreviewUrl && (
-                  <div className="flex items-center justify-center gap-2 mt-2 text-[10px] text-slate-400 font-bold uppercase tracking-wider">
+                  <div className="flex items-center justify-center gap-2 pt-1.5 text-[10px] text-slate-500 font-bold uppercase tracking-wider shrink-0">
                     <Loader2 className="w-3 h-3 animate-spin" />
-                    <span>Refreshing preview{fullPreviewElapsed > 0 ? ` - ${fullPreviewElapsed}s` : '...'}</span>
+                    <span>Refreshing preview{fullPreviewElapsed > 0 ? ` — ${fullPreviewElapsed}s` : '...'}</span>
                   </div>
                 )}
               </div>
             ) : loadingContent ? (
-              <DocumentSkeleton />
+              <div className="flex-1 overflow-y-auto p-6">
+                <DocumentSkeleton />
+              </div>
             ) : contentError ? (
-              <div className="flex-grow flex flex-col justify-center items-center text-center p-6">
+              <div className="flex-1 flex flex-col justify-center items-center text-center p-6">
                 <AlertTriangle className="w-8 h-8 text-red-500 mb-2" />
                 <h4 className="font-bold text-slate-800 text-sm mb-1">Failed to load content</h4>
                 <p className="text-xs text-slate-500 mb-4">{contentError}</p>
                 <button
                   onClick={fetchContent}
-                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs flex items-center gap-1.5 transition"
+                  className="px-4 py-2 bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 font-bold rounded-xl text-xs flex items-center gap-1.5 transition cursor-pointer"
                 >
                   <RefreshCw className="w-3.5 h-3.5" />
                   <span>Try Again</span>
                 </button>
               </div>
             ) : content && doc.file_type === 'docx' ? (
-              <div className="flex-grow overflow-hidden max-h-[640px] rounded-xl bg-slate-200/60 p-4 sm:p-6">
-                <div className="bg-white shadow-xl shadow-slate-300/60 rounded-sm max-w-[680px] mx-auto h-[560px] p-8 sm:p-12 flex flex-col">
-                  {/* Header band: fixed, shrink-0, capped - can never displace the body. */}
+              <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-8 bg-slate-200/70">
+                <div className="bg-white shadow-md rounded-xl border border-slate-200/90 max-w-[820px] w-full mx-auto min-h-[calc(100vh-140px)] p-8 sm:p-12 flex flex-col">
+                  {/* Header band */}
                   <PageBand
                     kind="header"
                     values={headerFooter.headers}
                     onEdit={() => { setHfInitialSection('header'); setHfModalOpen(true); }}
                   />
 
-                  {/* Body is the only scrolling region. min-h-0 lets it actually
-                      shrink inside the flex column instead of forcing the page
-                      taller than its container. */}
-                  <div className="flex-1 min-h-0 overflow-y-auto pr-1">
+                  <div className="flex-1 py-4">
                     {docStream.length === 0 ? (
                       <p className="text-sm text-slate-400 italic">No content found in this DOCX file.</p>
                     ) : (
@@ -2603,12 +2791,15 @@ export const DocumentWorkspace = ({ document: initialDoc, token, onBack, onHome 
                 </div>
               </div>
             ) : content && doc.file_type === 'pdf' ? (
-              <div className="space-y-6 max-h-[500px] overflow-y-auto pr-2">
-                {content.length === 0 ? (
-                  <p className="text-sm text-slate-400 italic">No text blocks detected in this PDF.</p>
-                ) : (
-                  content.map((page) => (
-                    <div key={page.page_num} className="bg-slate-50/50 border border-slate-100 p-5 rounded-3xl space-y-4">
+              <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-8 bg-slate-200/70">
+                <div className="max-w-[860px] w-full mx-auto space-y-6 pb-20">
+                  {content.length === 0 ? (
+                    <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center">
+                      <p className="text-sm text-slate-400 italic">No text blocks detected in this PDF.</p>
+                    </div>
+                  ) : (
+                    content.map((page) => (
+                      <div key={page.page_num} className="bg-white border border-slate-200/90 shadow-md p-6 sm:p-8 rounded-2xl space-y-4">
                       <div className="flex items-center justify-between border-b border-slate-100 pb-2">
                         <span className="text-xs font-bold text-slate-400 uppercase tracking-widest">Page {page.page_num + 1}</span>
                         <button
@@ -2815,1164 +3006,937 @@ export const DocumentWorkspace = ({ document: initialDoc, token, onBack, onHome 
                     </div>
                   ))
                 )}
+                </div>
               </div>
             ) : null}
 
-            {/* Gemini-style AI processing overlay (transparent background) */}
+            {/* AI Processing subtle top-right pill overlay on left canvas */}
             {aiProcessing && (
-              <div className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-4 p-6 pointer-events-none">
-                <div className="relative flex items-center justify-center">
-                  <img
-                    src={laodingEffect}
-                    alt="RapidDoc AI loading"
-                    className="w-14 h-14 sm:w-16 sm:h-16 object-contain animate-ai-zoom"
-                  />
-                </div>
-                <div className="text-center">
-                  <p className="text-sm font-bold text-slate-700 flex items-center justify-center gap-1.5">
-                    {AI_STATUSES[aiStatusIndex]}
-                    <span className="inline-flex gap-0.5 items-center">
-                      <span className="w-1 h-1 rounded-full bg-slate-500 animate-bounce" />
-                      <span className="w-1 h-1 rounded-full bg-slate-500 animate-bounce" style={{ animationDelay: '150ms' }} />
-                      <span className="w-1 h-1 rounded-full bg-slate-500 animate-bounce" style={{ animationDelay: '300ms' }} />
-                    </span>
-                  </p>
-                  <p className="mt-1.5 text-[10px] uppercase tracking-widest text-slate-400 font-bold flex items-center justify-center gap-1">
-                    <Wand2 className="w-3 h-3" />
-                    RapidDoc AI
-                  </p>
-                </div>
+              <div className="absolute top-4 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2.5 bg-slate-900/90 backdrop-blur-md text-white px-4 py-2 rounded-full shadow-lg border border-slate-700 pointer-events-none">
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-400" />
+                <span className="text-xs font-semibold">{AI_STATUSES[aiStatusIndex]}...</span>
               </div>
             )}
-          </div>
-        </div>
-      </div>
 
-      {/* Right sidebar: live edit logs */}
-      {showLogDrawer && (
-        <div className="shrink-0 w-72 border-l border-slate-200 bg-white flex flex-col min-h-0 animate-in slide-in-from-right duration-200">
-          <div className="shrink-0 px-4 py-3 border-b border-slate-100 flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <History className="w-3.5 h-3.5 text-blue-600" />
-              <h3 className="font-bold text-slate-800 text-xs uppercase tracking-wider">Edit Log</h3>
-            </div>
-            <button
-              onClick={() => setShowLogDrawer(false)}
-              className="p-1 hover:bg-slate-100 rounded-lg text-slate-400"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-          <div className="flex-grow overflow-y-auto p-3 space-y-2">
-            {/* Rollback timeline: the entries that actually hold the file. */}
-            <div className="rounded-xl border border-blue-100 bg-blue-50/50 p-3 space-y-2">
-              <p className="text-[10px] font-bold text-blue-700 uppercase tracking-wider flex items-center gap-1">
-                <History className="w-3 h-3" />
-                Versions
-              </p>
-              {versionError && (
-                <p className="text-[10px] font-semibold text-red-600">{versionError}</p>
-              )}
-              {versions.map((version, idx) => {
-                const target = version.is_original ? 'original' : version.version_id;
-                const busy = restoringVersion === target;
-                return (
-                  <div
-                    key={`${target || 'current'}-${idx}`}
-                    className={`flex items-center justify-between gap-2 bg-white border rounded-lg px-2 py-1.5 ${
-                      version.is_current ? 'border-blue-300' : 'border-blue-100'
-                    }`}
-                  >
-                    <div className="min-w-0">
-                      <p className="text-[11px] font-bold text-slate-700 truncate">
-                        {version.label}
-                        {version.is_current && (
-                          <span className="ml-1 text-[9px] uppercase text-blue-600 bg-blue-50 px-1 py-0.5 rounded">
-                            Live
-                          </span>
-                        )}
-                      </p>
-                      <p className="text-[9px] text-slate-400">
-                        {version.created_at
-                          ? new Date(version.created_at).toLocaleString()
-                          : version.is_current
-                            ? 'Unsaved edits'
-                            : 'Kept automatically'}
-                      </p>
-                    </div>
-                    {version.restorable && (
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => handleRestoreVersion(version)}
-                        className="shrink-0 px-2 py-1 rounded-md bg-white border border-blue-200 text-blue-700 text-[9px] font-bold uppercase tracking-wide hover:bg-blue-600 hover:text-white transition disabled:opacity-50 flex items-center gap-1"
-                      >
-                        {busy ? <Loader2 className="w-3 h-3 animate-spin" /> : <Undo2 className="w-3 h-3" />}
-                        Restore
-                      </button>
-                    )}
+            {/* Floating Save Edits Bar centered inside Left Document Pane */}
+            {pendingEditCount > 0 && viewMode === 'edit' && (
+              <div className="absolute bottom-5 left-1/2 -translate-x-1/2 bg-slate-900 text-white px-5 py-3 rounded-2xl shadow-2xl flex flex-col gap-2 z-40 border border-slate-800 max-w-[92%]">
+                {saveError && (
+                  <div className="flex items-start gap-2 text-[11px] font-semibold text-red-300 bg-red-500/10 border border-red-500/30 rounded-lg px-2.5 py-1.5">
+                    <AlertTriangle className="w-3.5 h-3.5 mt-px shrink-0" />
+                    <span className="min-w-0 break-words">{saveError} Your changes are still unsaved.</span>
                   </div>
-                );
-              })}
-              {versions.length === 0 && (
-                <p className="text-[11px] text-slate-400 italic">Loading versions…</p>
-              )}
-            </div>
-
-            {aiChanges.length > 0 && (
-              <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3 space-y-2">
-                <p className="text-[10px] font-bold text-emerald-700 uppercase tracking-wider flex items-center gap-1">
-                  <CheckCircle2 className="w-3 h-3" />
-                  Latest Changes
-                </p>
-                {aiChanges.map((c, idx) => (
-                  <div key={idx} className="text-[11px] bg-white border border-emerald-100 rounded-lg px-2 py-1.5">
-                    <p className="font-bold text-slate-500 text-[10px] uppercase tracking-wide mb-1">{c.paragraph}</p>
-                    <p className="flex items-start gap-1.5 text-slate-600">
-                      <span className="line-through text-slate-400">{c.old_text}</span>
-                      <ArrowRight className="w-3 h-3 text-emerald-500 mt-0.5 shrink-0" />
-                      <span className="bg-yellow-100 px-1 rounded font-semibold">{c.new_text}</span>
+                )}
+                <div className="flex flex-wrap items-center gap-4">
+                  <div className="text-left">
+                    <p className="text-xs font-bold">{pendingEditCount} unsaved change{pendingEditCount === 1 ? '' : 's'}</p>
+                    <p className="text-[10px] text-slate-400">
+                      {undoDepth > 0 || redoDepth > 0
+                        ? `Ctrl+Z to undo (${undoDepth} step${undoDepth === 1 ? '' : 's'})`
+                        : 'Save changes to commit back to document.'}
                     </p>
                   </div>
-                ))}
-              </div>
-            )}
-            {doc.edit_history && doc.edit_history.length > 0 ? (
-              doc.edit_history.slice().reverse().map((entry, idx) => (
-                <div key={idx} className="rounded-xl border border-slate-100 bg-slate-50/60 p-2.5">
-                  <p className="text-[9px] font-bold text-slate-400 uppercase tracking-wider">{entry.date}</p>
-                  <p className="text-[11px] text-slate-700 mt-0.5">{entry.action}</p>
+                  <div className="flex gap-2">
+                    <div className="flex items-center rounded-xl bg-slate-800 overflow-hidden">
+                      <button
+                        type="button"
+                        onClick={undo}
+                        disabled={!canUndo || savingEdits}
+                        title="Undo (Ctrl+Z)"
+                        aria-label="Undo last change"
+                        className="px-2.5 py-2 text-slate-300 hover:text-white hover:bg-slate-700 disabled:opacity-30 disabled:cursor-not-allowed transition"
+                      >
+                        <Undo2 className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={redo}
+                        disabled={!canRedo || savingEdits}
+                        title="Redo (Ctrl+Shift+Z)"
+                        aria-label="Redo last change"
+                        className="px-2.5 py-2 text-slate-300 hover:text-white hover:bg-slate-700 disabled:opacity-30 disabled:cursor-not-allowed border-l border-slate-700 transition"
+                      >
+                        <Redo2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                    <button
+                      onClick={() => { replaceAllEdits({}); setEditingIndex(null); setSaveError(''); }}
+                      disabled={savingEdits}
+                      title="Discard all unsaved changes"
+                      className="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white font-semibold rounded-xl text-xs transition"
+                    >
+                      Discard
+                    </button>
+                    <button
+                      onClick={handleSaveEdits}
+                      disabled={savingEdits}
+                      className="px-4 py-2 bg-brand-600 hover:bg-brand-500 disabled:opacity-50 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-lg shadow-brand-500/20 transition"
+                    >
+                      {savingEdits ? (
+                        <>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          <span>Saving...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Save className="w-3.5 h-3.5" />
+                          <span>Save Changes</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
                 </div>
-              ))
-            ) : (
-              <p className="text-[11px] text-slate-400 italic p-2">No activity yet.</p>
+              </div>
             )}
           </div>
         </div>
-      )}
-    </div>
 
-    {/* Bottom ChatGPT-style AI Chat Bar */}
-      <div className="shrink-0 bg-white border-t border-slate-200 px-4 sm:px-6 py-3">
-        <form onSubmit={handleAiSubmit} onPaste={handleCommandPaste} className="max-w-4xl mx-auto">
-          {aiResult && (
-            <div className={`mb-2 flex items-start gap-2 text-xs font-semibold ${
-              aiResult.startsWith('Error') ? 'text-red-600' : 'text-emerald-700'
-            }`}>
-              {aiResult.startsWith('Error') ? (
-                <AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0" />
-              ) : (
-                <CheckCircle2 className="w-3.5 h-3.5 mt-0.5 shrink-0" />
-              )}
-              <span>{aiResult}</span>
-            </div>
-          )}
-
-          {/* Document Images Module */}
-          {showImageModule && (
-            <div className="mb-3 rounded-2xl border border-blue-200 bg-gradient-to-b from-blue-50/90 to-indigo-50/60 backdrop-blur-sm p-3.5 shadow-sm transition-all animate-in fade-in slide-in-from-bottom-2 duration-200">
-              <div className="flex items-center justify-between pb-2.5 mb-2.5 border-b border-blue-100">
-                <div className="flex items-center gap-2">
-                  <div className="p-1.5 rounded-lg bg-blue-600 text-white shadow-xs">
-                    <ImageIcon className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs font-bold text-slate-800">Document Images Module</span>
-                      <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-blue-100 text-blue-700 border border-blue-200">
-                        {inventoryLoading ? 'Scanning…' : `${imageInventory.length} detected`}
-                      </span>
-                    </div>
-                    <span className="text-[10px] text-slate-500">
-                      {promptImage
-                        ? 'Image ready! Click "Replace" on any card below or type "replace the image 1 by this".'
-                        : 'Inspect images (Image 1, 2, 3...) • Paste or attach an image in the command bar to replace.'}
+        {/* RIGHT PANE: Dedicated AI Agent Chat + Persistent History & Versions */}
+        {showAgentPanel && (
+          <aside className="w-full lg:w-[440px] xl:w-[480px] shrink-0 h-[48vh] lg:h-full border-t lg:border-t-0 lg:border-l border-slate-200 bg-white flex flex-col min-h-0 z-20">
+            {/* Panel Header & Mode Tabs */}
+            <div className="shrink-0 px-3.5 py-2.5 border-b border-slate-200 bg-slate-50/70 flex items-center justify-between gap-2">
+              <div className="flex items-center p-1 bg-slate-200/70 rounded-xl">
+                <button
+                  type="button"
+                  onClick={() => setRightTab('chat')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
+                    rightTab === 'chat'
+                      ? 'bg-white text-slate-900 shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <MessageSquare className="w-3.5 h-3.5 text-brand-600" />
+                  <span>AI Chat</span>
+                  {chatMessages.length > 0 && (
+                    <span className="px-1.5 py-0.2 rounded-full bg-brand-50 text-brand-700 text-[10px] font-extrabold">
+                      {chatMessages.length}
                     </span>
-                  </div>
-                </div>
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => fetchImageInventory()}
-                    disabled={inventoryLoading}
-                    className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-100/60 rounded-lg transition"
-                    title="Refresh detected images"
-                  >
-                    <RefreshCw className={`w-3.5 h-3.5 ${inventoryLoading ? 'animate-spin text-blue-600' : ''}`} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setShowImageModule(false)}
-                    className="p-1.5 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg transition"
-                    title="Close images module"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRightTab('history')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
+                    rightTab === 'history'
+                      ? 'bg-white text-slate-900 shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <History className="w-3.5 h-3.5 text-indigo-600" />
+                  <span>Versions &amp; Logs</span>
+                </button>
               </div>
 
-              {inventoryLoading && imageInventory.length === 0 ? (
-                <div className="flex items-center justify-center py-6 gap-2 text-xs font-medium text-slate-500">
-                  <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
-                  <span>Scanning document for images…</span>
-                </div>
-              ) : imageInventory.length === 0 ? (
-                <div className="py-6 text-center">
-                  <ImageIcon className="w-8 h-8 text-slate-300 mx-auto mb-1.5" />
-                  <p className="text-xs font-semibold text-slate-600">No images detected in this document</p>
-                  <p className="text-[10px] text-slate-400 mt-0.5">This document does not contain any embedded pictures.</p>
-                </div>
-              ) : (
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5 max-h-64 overflow-y-auto pr-1">
-                  {imageInventory.map((img, i) => {
-                    const imageNumber = i + 1;
-                    const isReplacingThis = replacingImageIndex === img.index;
-                    return (
-                      <div
-                        key={img.index}
-                        className={`group/card relative rounded-xl border bg-white p-2.5 shadow-2xs transition-all hover:shadow-md ${
-                          promptImage
-                            ? 'border-blue-300 hover:border-blue-500 ring-2 ring-blue-100'
-                            : 'border-slate-200 hover:border-slate-300'
-                        }`}
-                      >
-                        {/* Numbering Header: Image 1, Image 2, etc. */}
-                        <div className="flex items-center justify-between mb-1.5">
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-600 text-white text-[11px] font-black tracking-wide shadow-2xs">
-                            Image {imageNumber}
-                          </span>
-                          {img.page_num != null && (
-                            <span className="text-[9px] font-semibold text-slate-400 bg-slate-50 border border-slate-100 px-1.5 py-0.5 rounded">
-                              Page {img.page_num + 1}
-                            </span>
-                          )}
-                        </div>
+              <div className="flex items-center gap-1">
+                {rightTab === 'chat' && chatMessages.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleClearChats}
+                    disabled={clearingChats}
+                    title="Clear persisted AI chat history for this document"
+                    className="px-2 py-1.5 rounded-lg text-[11px] font-semibold text-slate-500 hover:text-red-600 hover:bg-red-50 transition flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">Clear</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setShowAgentPanel(false)}
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition cursor-pointer"
+                  title="Collapse Agent Sidebar"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
 
-                        {/* Image Preview */}
-                        <div className="h-24 w-full bg-slate-50 rounded-lg border border-slate-100 flex items-center justify-center overflow-hidden mb-2 relative">
-                          {isReplacingThis ? (
-                            <div className="flex flex-col items-center gap-1 text-[10px] text-blue-600 font-bold">
-                              <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
-                              <span>Replacing…</span>
+            {rightTab === 'chat' ? (
+              <div className="flex-1 flex flex-col min-h-0">
+                {/* Scrollable Persisted Chat Feed */}
+                <div className="flex-1 min-h-0 overflow-y-auto px-4 py-4 space-y-4 bg-slate-50/40">
+                  {chatsLoading ? (
+                    <div className="flex flex-col items-center justify-center py-12 gap-2 text-xs text-slate-400">
+                      <Loader2 className="w-5 h-5 animate-spin text-brand-600" />
+                      <span>Loading conversation history...</span>
+                    </div>
+                  ) : chatMessages.length === 0 ? (
+                    <div className="py-6 text-center space-y-4">
+                      <div className="w-12 h-12 rounded-2xl bg-brand-50 border border-brand-100 text-brand-600 flex items-center justify-center mx-auto shadow-2xs">
+                        <Bot className="w-6 h-6" />
+                      </div>
+                      <div>
+                        <h4 className="text-sm font-extrabold text-slate-900">RapidDoc AI Agent</h4>
+                        <p className="text-xs text-slate-500 mt-1 max-w-xs mx-auto leading-relaxed">
+                          Ask questions, summarize, generate quizzes, edit formatting, or replace text &amp; images. Your chat is saved automatically.
+                        </p>
+                      </div>
+                      <div className="grid grid-cols-1 gap-2 pt-2 text-left max-w-xs mx-auto">
+                        {[
+                          { label: 'Summarize this document', hint: 'Executive summary & key points' },
+                          { label: 'Generate 5 MCQs', hint: 'Interactive self-test quiz' },
+                          { label: 'Create study notes from this document', hint: 'Structured terms & recall' },
+                          { label: 'Extract 10 keywords from this document', hint: 'Key terminology index' },
+                        ].map((s) => (
+                          <button
+                            key={s.label}
+                            type="button"
+                            onClick={() => handleAiSubmit(null, s.label)}
+                            className="p-2.5 rounded-xl bg-white border border-slate-200 hover:border-brand-400 hover:bg-brand-50/30 transition text-left cursor-pointer group"
+                          >
+                            <p className="text-xs font-bold text-slate-800 group-hover:text-brand-700">{s.label}</p>
+                            <p className="text-[10px] text-slate-400">{s.hint}</p>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ) : (
+                    chatMessages.map((msg, idx) => {
+                      const isUser = msg.role === 'user';
+                      const payload = msg.payload || {};
+                      const hasRichTextPayload = Boolean(
+                        payload.summary ||
+                        payload.rewritten_text ||
+                        payload.translated_text ||
+                        payload.answer ||
+                        payload.notes
+                      );
+
+                      return (
+                        <div key={msg.id || idx} className={`flex flex-col ${isUser ? 'items-end' : 'items-start'}`}>
+                          <div className="flex items-center gap-1.5 mb-1 px-1">
+                            {isUser ? (
+                              <>
+                                <span className="text-[10px] font-bold text-slate-400">You</span>
+                                <User className="w-3 h-3 text-slate-400" />
+                              </>
+                            ) : (
+                              <>
+                                <Bot className="w-3.5 h-3.5 text-brand-600" />
+                                <span className="text-[10px] font-extrabold text-slate-700">RapidDoc Agent</span>
+                                {msg.engine && (
+                                  <span className="text-[9px] font-bold uppercase px-1.5 py-0.2 rounded bg-slate-100 text-slate-500 border border-slate-200">
+                                    {msg.engine}
+                                  </span>
+                                )}
+                              </>
+                            )}
+                          </div>
+
+                          {isUser ? (
+                            <div className="max-w-[88%] rounded-2xl rounded-tr-xs bg-brand-600 text-white px-3.5 py-2.5 text-xs sm:text-[13px] shadow-xs text-left leading-relaxed">
+                              <p className="whitespace-pre-wrap">{msg.content}</p>
+                              {msg.selection?.text && (
+                                <p className="mt-1.5 text-[10px] bg-white/15 rounded-lg px-2 py-1 italic truncate">
+                                  Selection: &ldquo;{msg.selection.text}&rdquo;
+                                </p>
+                              )}
+                              {msg.has_image && (
+                                <span className="mt-1.5 inline-flex items-center gap-1 text-[10px] bg-white/15 px-2 py-0.5 rounded-md font-semibold">
+                                  <ImageIcon className="w-3 h-3" /> Image attached
+                                </span>
+                              )}
                             </div>
                           ) : (
-                            <DocumentImage
-                              docId={doc.id}
-                              index={img.index}
-                              maxHeight={86}
-                              version={imagesVersion}
-                              className="max-h-full max-w-full object-contain"
-                            />
+                            <div className={`w-full max-w-[96%] rounded-2xl rounded-tl-xs border p-3.5 text-left space-y-2.5 shadow-2xs ${
+                              msg.action === 'error'
+                                ? 'bg-red-50 border-red-200 text-red-700'
+                                : 'bg-white border-slate-200 text-slate-800'
+                            }`}>
+                              {msg.content && (
+                                <p className="text-xs leading-relaxed font-medium">{msg.content}</p>
+                              )}
+
+                              {/* Inline keyword chips */}
+                              {payload.keywords?.length > 0 && (
+                                <div className="flex flex-wrap gap-1.5 pt-1">
+                                  {payload.keywords.map((kw, ki) => (
+                                    <span key={ki} className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-cyan-50 text-cyan-800 border border-cyan-200">
+                                      {kw}
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
+
+                              {/* Inline changes diff list */}
+                              {payload.changes?.length > 0 && (
+                                <div className="space-y-1.5 pt-1">
+                                  {payload.changes.map((c, ci) => (
+                                    <div key={ci} className="text-[11px] bg-emerald-50/70 border border-emerald-200/80 rounded-lg px-2.5 py-1.5">
+                                      <span className="font-bold text-emerald-800 mr-1.5">{c.paragraph}:</span>
+                                      <span className="line-through text-slate-400">{c.old_text}</span>
+                                      <span className="mx-1 text-emerald-600 font-bold">→</span>
+                                      <span className="bg-yellow-100 px-1 rounded font-semibold">{c.new_text}</span>
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+
+                              {/* Inline Markdown Preview for Summary / Notes / Rewrite / Translation / Q&A */}
+                              {hasRichTextPayload && (
+                                <div className="rounded-xl border border-indigo-100 bg-indigo-50/30 p-3 space-y-2">
+                                  <div className="max-h-52 overflow-y-auto text-xs text-slate-700 pr-1">
+                                    <MarkdownRenderer
+                                      content={
+                                        payload.summary ||
+                                        payload.notes ||
+                                        payload.rewritten_text ||
+                                        payload.translated_text ||
+                                        payload.answer
+                                      }
+                                    />
+                                  </div>
+                                  <div className="flex items-center justify-between pt-2 border-t border-indigo-100/80">
+                                    <button
+                                      type="button"
+                                      onClick={() => openChatPayloadAsSummary(payload, doc.name)}
+                                      className="text-[11px] font-bold text-brand-600 hover:text-brand-700 flex items-center gap-1 cursor-pointer"
+                                    >
+                                      <Maximize2 className="w-3 h-3" />
+                                      <span>Open Full View &amp; Export</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleCopySummary(
+                                        payload.summary || payload.notes || payload.rewritten_text || payload.translated_text || payload.answer
+                                      )}
+                                      className="text-[11px] font-semibold text-slate-500 hover:text-slate-800 flex items-center gap-1 cursor-pointer"
+                                    >
+                                      <Copy className="w-3 h-3" />
+                                      <span>Copy</span>
+                                    </button>
+                                  </div>
+                                </div>
+                              )}
+
+                              {/* Persisted MCQ Quiz Trigger */}
+                              {payload.questions?.length > 0 && (
+                                <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-2.5 flex items-center justify-between gap-2">
+                                  <span className="text-[11px] font-bold text-amber-900 flex items-center gap-1.5">
+                                    <ListOrdered className="w-3.5 h-3.5 text-amber-600" />
+                                    {payload.questions.length} MCQs Ready
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => openChatPayloadAsQuiz(payload)}
+                                    className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold transition cursor-pointer"
+                                  >
+                                    Load Interactive Quiz
+                                  </button>
+                                </div>
+                              )}
+                            </div>
                           )}
                         </div>
+                      );
+                    })
+                  )}
 
-                        {/* Image details */}
-                        <p className="text-[10px] font-medium text-slate-600 truncate mb-2" title={img.label}>
-                          {img.label || `Image ${imageNumber}`}
-                        </p>
+                  {/* Active Inline Widgets Inside Chat Panel */}
+                  {aiInteractiveMode === 'select_image' && aiVariantGroups.length > 0 && (
+                    <div className="flex flex-col gap-2 rounded-2xl border border-blue-200 bg-blue-50/80 p-3">
+                      <span className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                        <ImageIcon className="w-3.5 h-3.5 text-blue-600" />
+                        Which image should I replace?
+                      </span>
+                      {aiVariantGroups.map((candidate) => (
+                        <button
+                          key={candidate.index}
+                          type="button"
+                          disabled={replacingImageIndex !== null}
+                          onClick={() => promptImage && uploadPromptReplacement(
+                            candidate.index, promptImage.file, aiFindText
+                          )}
+                          className="flex items-center gap-3 px-3 py-2 bg-white border border-slate-200 hover:border-blue-400 disabled:opacity-50 rounded-xl text-left transition shadow-2xs"
+                        >
+                          <DocumentImage
+                            docId={doc.id}
+                            index={candidate.index}
+                            maxHeight={48}
+                            version={imagesVersion}
+                            className="shrink-0"
+                          />
+                          <span className="min-w-0">
+                            <span className="block text-xs font-bold text-slate-800">{candidate.label}</span>
+                            {candidate.occurrences > 1 && (
+                              <span className="block text-[10px] text-amber-600 font-semibold">
+                                Also appears in {candidate.occurrences - 1} other spot{candidate.occurrences - 1 !== 1 ? 's' : ''}.
+                              </span>
+                            )}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
 
-                        {/* Actions */}
-                        {promptImage ? (
+                  {aiInteractiveMode === 'select_variants' && aiVariantGroups.length > 0 && (
+                    <div className="flex flex-col gap-2 rounded-2xl border border-blue-200 bg-blue-50/80 p-3">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-slate-700">
+                          Replacing &ldquo;{aiFindText}&rdquo; → &ldquo;{aiReplaceText}&rdquo;
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setAiSelectedVariants(aiVariantGroups.map(g => g.variant))}
+                          className="text-[10px] font-bold text-blue-600 hover:text-blue-800"
+                        >
+                          Select all
+                        </button>
+                      </div>
+                      {aiVariantGroups.map((g, idx) => (
+                        <label
+                          key={idx}
+                          className="flex items-start gap-2 px-3 py-2 bg-white border border-slate-200 hover:border-blue-300 rounded-xl text-xs text-slate-700 transition cursor-pointer"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={aiSelectedVariants.includes(g.variant)}
+                            onChange={(e) => {
+                              setAiSelectedVariants(prev =>
+                                e.target.checked ? [...prev, g.variant] : prev.filter(v => v !== g.variant)
+                              );
+                            }}
+                            className="mt-0.5 w-4 h-4 text-blue-600 border-slate-200 rounded focus:ring-blue-500 shrink-0"
+                          />
+                          <span className="flex flex-col min-w-0">
+                            <span className="font-bold text-slate-800">
+                              &ldquo;{g.variant}&rdquo; <span className="text-slate-400 font-semibold">({g.count} match{g.count !== 1 ? 'es' : ''})</span>
+                            </span>
+                            <span className="text-[10px] text-slate-400 truncate">e.g. {g.locations[0]?.context}</span>
+                          </span>
+                        </label>
+                      ))}
+                      <button
+                        type="button"
+                        disabled={aiProcessing}
+                        onClick={handleApplySelectedVariants}
+                        className="px-4 py-2 bg-brand-600 hover:bg-brand-700 disabled:opacity-50 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-sm transition"
+                      >
+                        <Wand2 className="w-3.5 h-3.5" />
+                        <span>Replace Selected ({aiSelectedVariants.length})</span>
+                      </button>
+                    </div>
+                  )}
+
+                  {showImageModule && (
+                    <div className="rounded-2xl border border-blue-200 bg-blue-50/70 p-3 space-y-2.5">
+                      <div className="flex items-center justify-between pb-2 border-b border-blue-100">
+                        <div className="flex items-center gap-2">
+                          <ImageIcon className="w-4 h-4 text-blue-600" />
+                          <span className="text-xs font-bold text-slate-800">
+                            Document Images ({inventoryLoading ? '…' : imageInventory.length})
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1">
                           <button
                             type="button"
-                            disabled={replacingImageIndex !== null}
-                            onClick={() => uploadPromptReplacement(img.index, promptImage.file, `replace image ${imageNumber} by this`)}
-                            className="w-full py-1.5 px-2 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 disabled:opacity-50 text-white text-[10px] font-bold rounded-lg shadow-xs flex items-center justify-center gap-1 transition"
+                            onClick={() => fetchImageInventory()}
+                            className="p-1 text-slate-400 hover:text-blue-600 rounded"
+                            title="Refresh"
                           >
-                            <Sparkles className="w-3 h-3" />
-                            <span>Replace #{imageNumber}</span>
+                            <RefreshCw className={`w-3.5 h-3.5 ${inventoryLoading ? 'animate-spin' : ''}`} />
                           </button>
-                        ) : (
-                          <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => setShowImageModule(false)}
+                            className="p-1 text-slate-400 hover:text-slate-700 rounded"
+                            title="Close"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                      {imageInventory.length === 0 ? (
+                        <p className="text-[11px] text-slate-500 text-center py-3">No embedded images detected.</p>
+                      ) : (
+                        <div className="grid grid-cols-2 gap-2 max-h-60 overflow-y-auto pr-1">
+                          {imageInventory.map((img, i) => {
+                            const imageNumber = i + 1;
+                            return (
+                              <div key={img.index} className="rounded-xl border border-slate-200 bg-white p-2 space-y-1.5">
+                                <div className="flex items-center justify-between">
+                                  <span className="px-1.5 py-0.5 rounded bg-blue-600 text-white text-[10px] font-bold">
+                                    Image {imageNumber}
+                                  </span>
+                                  {img.page_num != null && (
+                                    <span className="text-[9px] text-slate-400 font-semibold">Pg {img.page_num + 1}</span>
+                                  )}
+                                </div>
+                                <div className="h-20 bg-slate-50 rounded-lg border border-slate-100 flex items-center justify-center overflow-hidden">
+                                  <DocumentImage
+                                    docId={doc.id}
+                                    index={img.index}
+                                    maxHeight={76}
+                                    version={imagesVersion}
+                                    className="max-h-full max-w-full object-contain"
+                                  />
+                                </div>
+                                {promptImage ? (
+                                  <button
+                                    type="button"
+                                    disabled={replacingImageIndex !== null}
+                                    onClick={() => uploadPromptReplacement(img.index, promptImage.file, `replace image ${imageNumber} by this`)}
+                                    className="w-full py-1 bg-brand-600 hover:bg-brand-700 text-white text-[10px] font-bold rounded-lg transition"
+                                  >
+                                    Replace #{imageNumber}
+                                  </button>
+                                ) : (
+                                  <div className="flex gap-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        pendingImageIndexRef.current = img.index;
+                                        imagePickInputRef.current?.click();
+                                      }}
+                                      className="flex-1 py-1 bg-slate-100 hover:bg-blue-50 text-slate-700 text-[10px] font-semibold rounded-md transition"
+                                    >
+                                      Upload
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setResizeTarget(img)}
+                                      className="px-2 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[10px] font-bold rounded-md transition"
+                                    >
+                                      Resize
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Active Interactive Quiz Card inside Chat Stream */}
+                  {aiQuestions && (aiQuestions.questions || []).length > 0 && (() => {
+                    const questions = aiQuestions.questions;
+                    const pickFor = (qi) => quizPicks[qi];
+                    const answeredCount = questions.filter((_q, qi) => pickFor(qi) != null).length;
+                    const correctCount = questions.filter((q, qi) => {
+                      const pick = pickFor(qi);
+                      return pick != null && pick === String(q.answer || '').toUpperCase();
+                    }).length;
+                    const allAnswered = answeredCount === questions.length;
+                    return (
+                      <div className="flex flex-col gap-2 rounded-2xl border border-amber-200 bg-amber-50/70 p-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                            <ListOrdered className="w-3.5 h-3.5 text-amber-600" />
+                            Interactive Quiz ({questions.length})
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            {answeredCount > 0 && (
+                              <span className="text-[10px] font-bold text-slate-700 tabular-nums">
+                                {correctCount}/{answeredCount}
+                              </span>
+                            )}
                             <button
                               type="button"
                               onClick={() => {
-                                pendingImageIndexRef.current = img.index;
-                                imagePickInputRef.current?.click();
+                                if (quizMode) {
+                                  setQuizMode(false);
+                                  setQuizPicks({});
+                                } else {
+                                  setQuizMode(true);
+                                }
                               }}
-                              className="flex-1 py-1 px-1.5 bg-slate-100 hover:bg-blue-50 hover:text-blue-700 text-slate-700 text-[10px] font-semibold rounded-md border border-slate-200 transition text-center truncate"
-                              title="Upload picture replacement"
+                              className="rounded-lg border border-amber-300 bg-white px-2 py-1 text-[10px] font-bold text-amber-700 hover:bg-amber-100 cursor-pointer"
                             >
-                              Upload
+                              {quizMode ? 'Show answers' : 'Practice quiz'}
                             </button>
                             <button
                               type="button"
-                              onClick={() => setResizeTarget(img)}
-                              className="py-1 px-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[10px] font-bold rounded-md border border-indigo-200 transition"
-                              title="Resize with 4-corner controls and page placement"
+                              onClick={() => { setAiQuestions(null); setQuizMode(false); setQuizPicks({}); }}
+                              className="rounded-lg border border-slate-300 bg-white p-1 text-slate-500 hover:text-rose-600 cursor-pointer"
                             >
-                              Resize
+                              <X className="w-3 h-3" />
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setAiPrompt(`replace the image ${imageNumber} by this`);
-                              }}
-                              title={`Insert "replace the image ${imageNumber} by this" into command bar`}
-                              className="py-1 px-2 bg-blue-50 hover:bg-blue-100 text-blue-700 text-[10px] font-bold rounded-md border border-blue-200 transition"
-                            >
-                              Select
-                            </button>
+                          </div>
+                        </div>
+                        {questions.map((q, qi) => {
+                          const pick = pickFor(qi);
+                          const correctLetter = String(q.answer || '').toUpperCase();
+                          const reveal = !quizMode || pick != null;
+                          return (
+                            <div key={qi} className="rounded-xl border border-amber-100 bg-white px-3 py-2 text-left">
+                              <p className="text-[11px] font-bold text-slate-800">{qi + 1}. {q.question}</p>
+                              <ol className="mt-1.5 flex flex-col gap-1">
+                                {(q.options || []).map((opt, oi) => {
+                                  const letter = String.fromCharCode(65 + oi);
+                                  const isAnswer = correctLetter === letter;
+                                  const isPick = pick === letter;
+                                  const markCorrect = reveal && isAnswer;
+                                  const markWrong = quizMode && isPick && !isAnswer;
+                                  return (
+                                    <li
+                                      key={oi}
+                                      className={`text-[11px] rounded-md px-1.5 py-0.5 flex items-start gap-1.5 ${
+                                        markCorrect ? 'bg-emerald-50 font-bold text-emerald-700'
+                                          : markWrong ? 'bg-rose-50 font-bold text-rose-600'
+                                          : isPick ? 'bg-blue-50 font-semibold text-blue-700'
+                                          : 'text-slate-600'
+                                      }`}
+                                    >
+                                      {quizMode && opt ? (
+                                        <button
+                                          type="button"
+                                          onClick={() => setQuizPicks((prev) => ({ ...prev, [qi]: letter }))}
+                                          className="flex items-start gap-1.5 text-left w-full cursor-pointer"
+                                        >
+                                          <span className="font-bold shrink-0">{letter})</span>
+                                          <span>{opt}</span>
+                                        </button>
+                                      ) : (
+                                        <>
+                                          <span className="font-bold shrink-0">{letter})</span>
+                                          <span>{opt || '—'}</span>
+                                        </>
+                                      )}
+                                    </li>
+                                  );
+                                })}
+                              </ol>
+                            </div>
+                          );
+                        })}
+                        {quizMode && allAnswered && (
+                          <div className="rounded-xl border border-amber-300 bg-white px-3 py-2 text-xs font-bold text-slate-800 text-center">
+                            Score: {correctCount} / {questions.length}
                           </div>
                         )}
                       </div>
                     );
-                  })}
-                </div>
-              )}
-            </div>
-          )}
+                  })()}
 
-          {aiInteractiveMode === 'select_image' && aiVariantGroups.length > 0 && (
-            <div className="mb-2 flex flex-col gap-2 max-h-48 overflow-y-auto rounded-2xl border border-blue-200 bg-blue-50/60 p-3">
-              <span className="text-xs font-bold text-slate-600 flex items-center gap-1.5">
-                <ImageIcon className="w-3.5 h-3.5 text-blue-600" />
-                Which image should I replace?
-              </span>
-              {aiVariantGroups.map((candidate) => (
-                <button
-                  key={candidate.index}
-                  type="button"
-                  disabled={replacingImageIndex !== null}
-                  onClick={() => promptImage && uploadPromptReplacement(
-                    candidate.index, promptImage.file, aiFindText
+                  {/* Processing Bubble */}
+                  {aiProcessing && (
+                    <div className="flex flex-col items-start">
+                      <div className="flex items-center gap-1.5 mb-1 px-1">
+                        <Bot className="w-3.5 h-3.5 text-brand-600" />
+                        <span className="text-[10px] font-extrabold text-slate-700">RapidDoc Agent</span>
+                      </div>
+                      <div className="rounded-2xl rounded-tl-xs bg-white border border-slate-200 px-3.5 py-2.5 flex items-center gap-2.5 shadow-2xs">
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-brand-600" />
+                        <span className="text-xs font-semibold text-slate-600">{AI_STATUSES[aiStatusIndex]}...</span>
+                      </div>
+                    </div>
                   )}
-                  className="flex items-center gap-3 px-3 py-2 bg-white border border-slate-200 hover:border-blue-400 disabled:opacity-50 rounded-lg text-left transition shadow-sm"
-                >
-                  <DocumentImage
-                    docId={doc.id}
-                    index={candidate.index}
-                    maxHeight={48}
-                    version={imagesVersion}
-                    className="shrink-0"
-                  />
-                  <span className="min-w-0">
-                    <span className="block text-xs font-bold text-slate-800">
-                      {candidate.label}
-                    </span>
-                    {candidate.occurrences > 1 && (
-                      <span className="block text-[10px] text-amber-600 font-semibold">
-                        Replacing this also changes {candidate.occurrences - 1} other spot
-                        {candidate.occurrences - 1 !== 1 ? 's' : ''}.
-                      </span>
-                    )}
-                  </span>
-                </button>
-              ))}
-            </div>
-          )}
 
-          {aiInteractiveMode === 'select_variants' && aiVariantGroups.length > 0 && (
-            <div className="mb-2 flex flex-col gap-2 max-h-48 overflow-y-auto rounded-2xl border border-blue-200 bg-blue-50/60 p-3">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-slate-600">
-                  Replacing "{aiFindText}" with "{aiReplaceText}"
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setAiSelectedVariants(aiVariantGroups.map(g => g.variant))}
-                  className="text-[10px] font-bold text-blue-600 hover:text-blue-800"
-                >
-                  Select all
-                </button>
-              </div>
-              {aiVariantGroups.map((g, idx) => (
-                <label
-                  key={idx}
-                  className="flex items-start gap-2 px-3 py-2 bg-white border border-slate-200 hover:border-blue-300 rounded-lg text-xs text-slate-700 transition shadow-sm cursor-pointer"
-                >
-                  <input
-                    type="checkbox"
-                    checked={aiSelectedVariants.includes(g.variant)}
-                    onChange={(e) => {
-                      setAiSelectedVariants(prev =>
-                        e.target.checked
-                          ? [...prev, g.variant]
-                          : prev.filter(v => v !== g.variant)
-                      );
-                    }}
-                    className="mt-0.5 w-4 h-4 text-blue-600 border-slate-200 rounded focus:ring-blue-500 shrink-0"
-                  />
-                  <span className="flex flex-col min-w-0">
-                    <span className="font-bold text-slate-800">
-                      "{g.variant}" <span className="text-slate-400 font-semibold">({g.count} occurrence{g.count !== 1 ? 's' : ''})</span>
-                    </span>
-                    <span className="text-[10px] text-slate-400 truncate">
-                      e.g. {g.locations[0]?.context}
-                    </span>
-                  </span>
-                </label>
-              ))}
-              <button
-                type="button"
-                disabled={aiProcessing}
-                onClick={handleApplySelectedVariants}
-                className="px-4 py-2.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-lg shadow-blue-500/20 transition"
-              >
-                <Wand2 className="w-3.5 h-3.5" />
-                <span>Replace Selected ({aiSelectedVariants.length})</span>
-              </button>
-            </div>
-          )}
-
-          {aiChanges.length > 0 && (
-            <div className="mb-2 flex flex-col gap-2 max-h-40 overflow-y-auto rounded-2xl border border-emerald-200 bg-emerald-50/60 p-3 transition-all duration-300 animate-in fade-in slide-in-from-bottom-2">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-slate-600 flex items-center gap-1.5">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                  Changes applied (highlighted in the document above)
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAiChanges([]);
-                    setAiResult((prev) => (prev && !prev.startsWith('Error') ? '' : prev));
-                  }}
-                  className="text-slate-400 hover:text-slate-600 p-0.5 rounded-md hover:bg-emerald-100/60 transition cursor-pointer"
-                  title="Dismiss"
-                  aria-label="Dismiss changes notification"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </div>
-              {aiChanges.map((c, idx) => (
-                <div key={idx} className="text-[11px] text-slate-600 bg-white border border-emerald-100 rounded-lg px-2.5 py-1.5 flex items-start gap-2">
-                  <span className="font-bold text-emerald-700 shrink-0">{c.paragraph}:</span>
-                  <span className="min-w-0">
-                    <span className="line-through text-slate-400">{c.old_text}</span>
-                    <span className="mx-1.5 text-emerald-500 font-bold">→</span>
-                    <span className="bg-yellow-100 px-1 rounded font-semibold">{c.new_text}</span>
-                  </span>
+                  <div ref={chatEndRef} />
                 </div>
-              ))}
-            </div>
-          )}
 
-          {aiSummary && (
-            <div
-              className={
-                summaryExpanded
-                  ? "fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-slate-900/60 backdrop-blur-md animate-in fade-in duration-200"
-                  : "mb-3"
-              }
-            >
-              <div
-                className={`rounded-3xl border border-indigo-200/90 bg-gradient-to-b from-white via-indigo-50/20 to-white shadow-xl shadow-indigo-100/50 backdrop-blur-xl flex flex-col transition-all duration-200 ${
-                  summaryExpanded
-                    ? "w-full max-w-4xl max-h-[90vh] p-5 sm:p-6 border-indigo-300 shadow-2xl"
-                    : "p-4"
-                }`}
-              >
-                {/* Header Row */}
-                <div className="flex flex-wrap items-center justify-between gap-2.5 pb-3 border-b border-indigo-100/80">
-                  <div className="flex items-center gap-2.5">
-                    <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-indigo-600 via-indigo-500 to-violet-600 flex items-center justify-center text-white shadow-md shadow-indigo-500/25 shrink-0">
-                      <Sparkles className="w-4 h-4" />
-                    </div>
-                    <div>
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-xs sm:text-sm font-extrabold text-slate-900 tracking-tight">
-                          AI Executive Summary
-                        </span>
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100/80 text-indigo-700 border border-indigo-200/60 shadow-3xs">
-                          {aiSummary.source || 'whole document'}
-                          {aiSummary.length ? ` • ${aiSummary.length}` : ''}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-2 mt-0.5 text-[10.5px] font-medium text-slate-500 flex-wrap">
-                        {aiSummary.elapsed_seconds != null && (
-                          <span className="flex items-center gap-1 font-semibold text-slate-700">
-                            <span className="text-amber-500 font-bold">⚡</span> {aiSummary.elapsed_seconds}s
-                          </span>
-                        )}
-                        {aiSummary.chunks_processed != null && (
-                          <span>• <span className="font-semibold text-slate-700">{aiSummary.chunks_processed}</span> section{aiSummary.chunks_processed !== 1 ? 's' : ''}</span>
-                        )}
-                        {(aiSummary.characters_read || aiSummary.characters) && (
-                          <span>• <span className="font-semibold text-slate-700">{(aiSummary.characters_read || aiSummary.characters).toLocaleString()}</span> chars</span>
-                        )}
-                        <span className="hidden sm:inline text-emerald-600 font-bold">• 100% Complete Coverage</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Actions & Modes */}
-                  <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
-                    {/* View Switcher */}
-                    <div className="flex items-center bg-slate-100/90 rounded-xl p-0.5 border border-slate-200/80 text-[10.5px] font-semibold text-slate-600 shadow-3xs">
-                      <button
-                        type="button"
-                        onClick={() => setSummaryViewMode('executive')}
-                        className={`px-2.5 py-1 rounded-lg transition ${
-                          summaryViewMode === 'executive'
-                            ? 'bg-white text-indigo-700 shadow-xs font-bold'
-                            : 'hover:text-slate-900'
-                        }`}
-                      >
-                        Executive View
-                      </button>
-                      {(aiSummary.key_points || []).length > 0 && (
+                {/* Docked Chat Composer at Bottom of Right Panel */}
+                <div className="shrink-0 border-t border-slate-200 bg-white p-3 relative">
+                  {slashMenuOpen && (
+                    <div className="absolute bottom-full left-3 right-3 mb-2 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-2xl flex flex-col gap-0.5 z-30 max-h-64 overflow-y-auto">
+                      <span className="px-2.5 py-1 text-[10px] font-bold text-slate-400 uppercase tracking-wider">Quick Actions</span>
+                      {[
+                        { cmd: '/image', tag: '/image', title: 'Image Module', desc: 'Detect & replace document images', color: 'bg-blue-100 text-blue-700', onClick: () => { setAiPrompt(''); setSlashMenuOpen(false); setShowImageModule(true); fetchImageInventory(); } },
+                        { cmd: '/summarize', tag: '/summarize', title: 'Summarize Document', desc: 'Executive overview & key takeaways', color: 'bg-indigo-100 text-indigo-700', onClick: () => { setAiPrompt('Summarize this document'); setSlashMenuOpen(false); } },
+                        { cmd: '/quiz', tag: '/quiz', title: 'Quiz Generator', desc: 'Create 5 interactive MCQs', color: 'bg-amber-100 text-amber-700', onClick: () => { setAiPrompt('Generate 5 MCQs'); setSlashMenuOpen(false); } },
+                        { cmd: '/notes', tag: '/notes', title: 'Study Notes', desc: 'Structured notes & recall cards', color: 'bg-emerald-100 text-emerald-700', onClick: () => { setAiPrompt('Create study notes from this document'); setSlashMenuOpen(false); } },
+                        { cmd: '/keywords', tag: '/keywords', title: 'Keyword Extraction', desc: 'Rank key terms & concepts', color: 'bg-cyan-100 text-cyan-700', onClick: () => { setAiPrompt('Extract 10 keywords from this document'); setSlashMenuOpen(false); } },
+                        { cmd: '/translate', tag: '/translate', title: 'Translate', desc: 'Translate document or selection', color: 'bg-rose-100 text-rose-700', onClick: () => { setAiPrompt('Translate this document to Spanish'); setSlashMenuOpen(false); } },
+                      ].map((item) => (
                         <button
+                          key={item.tag}
                           type="button"
-                          onClick={() => setSummaryViewMode('takeaways')}
-                          className={`px-2.5 py-1 rounded-lg transition ${
-                            summaryViewMode === 'takeaways'
-                              ? 'bg-white text-indigo-700 shadow-xs font-bold'
-                              : 'hover:text-slate-900'
-                          }`}
+                          onClick={item.onClick}
+                          className="flex items-center gap-2.5 px-2.5 py-2 text-left rounded-xl hover:bg-slate-50 text-xs transition cursor-pointer"
                         >
-                          Key Takeaways ({(aiSummary.key_points || []).length})
+                          <span className={`px-2 py-0.5 rounded-md font-bold text-[10px] ${item.color}`}>{item.tag}</span>
+                          <div className="min-w-0">
+                            <span className="font-bold text-slate-800">{item.title}</span>
+                            <span className="text-[10px] text-slate-400 ml-1.5">{item.desc}</span>
+                          </div>
                         </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => setSummaryViewMode('markdown')}
-                        className={`px-2.5 py-1 rounded-lg transition ${
-                          summaryViewMode === 'markdown'
-                            ? 'bg-white text-indigo-700 shadow-xs font-bold'
-                            : 'hover:text-slate-900'
-                        }`}
-                      >
-                        Markdown
+                      ))}
+                    </div>
+                  )}
+
+                  {promptImage && (
+                    <div className="mb-2 flex items-center gap-2.5 rounded-xl border border-blue-200 bg-blue-50/70 px-2.5 py-1.5">
+                      <img src={promptImage.previewUrl} alt="Attachment" className="h-9 w-auto rounded bg-white border border-slate-200" />
+                      <span className="flex-1 min-w-0 text-[11px] font-semibold text-slate-700 truncate">{promptImage.file.name}</span>
+                      <button type="button" onClick={clearPromptImage} className="p-1 text-slate-400 hover:text-red-500">
+                        <X className="w-3.5 h-3.5" />
                       </button>
                     </div>
+                  )}
 
-                    {/* Copy Button */}
-                    <button
-                      type="button"
-                      onClick={() => handleCopySummary(aiSummary.summary)}
-                      className="px-2.5 py-1 rounded-lg text-xs font-bold bg-white text-indigo-600 hover:bg-indigo-50 border border-indigo-200/80 shadow-2xs transition flex items-center gap-1"
-                    >
-                      {summaryCopied ? (
-                        <>
-                          <Check className="w-3.5 h-3.5 text-emerald-600" />
-                          <span className="text-emerald-700 font-bold">Copied!</span>
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="w-3.5 h-3.5 text-indigo-600" />
-                          <span>Copy</span>
-                        </>
-                      )}
-                    </button>
-
-                    {/* Export Dropdown / Pills */}
-                    {SUMMARY_FORMATS.map((fmt) => (
-                      <button
-                        key={fmt.value}
-                        type="button"
-                        disabled={summaryExporting === fmt.value}
-                        onClick={() => handleExportSummary(fmt.value)}
-                        title={`Download summary as .${fmt.value}`}
-                        className="px-2 py-1 rounded-lg text-xs font-bold bg-white text-slate-700 hover:text-indigo-600 hover:border-indigo-300 border border-slate-200/80 shadow-2xs transition flex items-center gap-1 disabled:opacity-50"
-                      >
-                        {summaryExporting === fmt.value ? (
-                          <Loader2 className="w-3 h-3 animate-spin text-indigo-600" />
-                        ) : (
-                          <Download className="w-3 h-3 text-slate-400" />
-                        )}
-                        <span>.{fmt.label}</span>
+                  {activeSelection && (
+                    <div className="mb-2 flex items-center justify-between gap-2 px-2.5 py-1 rounded-lg text-[11px] bg-indigo-50 border border-indigo-200 text-indigo-800">
+                      <span className="truncate italic">
+                        <strong className="not-italic font-bold mr-1">Selected:</strong>
+                        &ldquo;{activeSelection.text}&rdquo;
+                      </span>
+                      <button type="button" onClick={() => setActiveSelection(null)} className="text-indigo-500 hover:text-indigo-800 shrink-0">
+                        <X className="w-3.5 h-3.5" />
                       </button>
-                    ))}
+                    </div>
+                  )}
 
-                    {/* Maximize Toggle */}
-                    <button
-                      type="button"
-                      onClick={() => setSummaryExpanded((prev) => !prev)}
-                      title={summaryExpanded ? "Minimize view" : "Maximize view"}
-                      className="p-1.5 rounded-lg border border-slate-200/80 bg-white text-slate-500 hover:text-indigo-600 hover:border-indigo-300 transition shadow-2xs"
-                    >
-                      {summaryExpanded ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
-                    </button>
-
-                    {/* Close */}
+                  {/* Quick Slash Chips */}
+                  <div className="flex items-center gap-1.5 overflow-x-auto pb-2 mb-1 no-scrollbar">
                     <button
                       type="button"
                       onClick={() => {
-                        setAiSummary(null);
-                        setSummaryExportError('');
-                        setSummaryExpanded(false);
+                        setShowImageModule((prev) => {
+                          const next = !prev;
+                          if (next) fetchImageInventory();
+                          return next;
+                        });
                       }}
-                      title="Close summary"
-                      aria-label="Close summary"
-                      className="p-1.5 rounded-lg border border-slate-200/80 bg-white text-slate-400 hover:bg-rose-50 hover:border-rose-300 hover:text-rose-600 transition shadow-2xs ml-0.5"
+                      className={`shrink-0 px-2 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer flex items-center gap-1 ${
+                        showImageModule ? 'bg-brand-600 text-white border-brand-600' : 'bg-slate-50 text-slate-600 border-slate-200 hover:border-brand-300'
+                      }`}
                     >
-                      <X className="w-3.5 h-3.5" />
+                      <ImageIcon className="w-3 h-3" />
+                      <span>/image</span>
                     </button>
+                    {[
+                      { chip: '/summarize', prompt: 'Summarize this document' },
+                      { chip: '/quiz', prompt: 'Generate 5 MCQs' },
+                      { chip: '/notes', prompt: 'Create study notes from this document' },
+                      { chip: '/keywords', prompt: 'Extract 10 keywords from this document' },
+                      { chip: '/translate', prompt: 'Translate this document to Spanish' },
+                    ].map((c) => (
+                      <button
+                        key={c.chip}
+                        type="button"
+                        onClick={() => setAiPrompt(c.prompt)}
+                        className="shrink-0 px-2 py-1 rounded-lg text-[11px] font-semibold bg-slate-50 text-slate-600 border border-slate-200 hover:border-brand-300 hover:text-brand-700 transition cursor-pointer"
+                      >
+                        {c.chip}
+                      </button>
+                    ))}
                   </div>
-                </div>
 
-                {summaryExportError && (
-                  <p className="mt-2 text-xs font-semibold text-red-600 bg-red-50 border border-red-200 rounded-xl p-2 flex items-center gap-1.5">
-                    <AlertTriangle className="w-3.5 h-3.5 text-red-500 shrink-0" />
-                    <span>{summaryExportError}</span>
+                  {/* Input Box */}
+                  <form onSubmit={handleAiSubmit} onPaste={handleCommandPaste} className="relative rounded-2xl border border-slate-200 bg-slate-50 focus-within:bg-white focus-within:border-brand-500 focus-within:ring-2 focus-within:ring-brand-500/15 transition">
+                    <input
+                      type="text"
+                      value={aiPrompt}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setAiPrompt(val);
+                        if (val === '/') setSlashMenuOpen(true);
+                        else if (slashMenuOpen && !val.startsWith('/')) setSlashMenuOpen(false);
+                      }}
+                      onPaste={handleCommandPaste}
+                      placeholder={
+                        promptImage
+                          ? 'Describe what to replace...'
+                          : activeSelection
+                            ? 'Ask about or edit your selected text...'
+                            : 'Ask RapidDoc AI or type "/" for commands...'
+                      }
+                      disabled={aiProcessing}
+                      className="w-full bg-transparent py-2.5 pl-3.5 pr-20 outline-none text-xs sm:text-[13px] text-slate-800 disabled:opacity-50 placeholder:text-slate-400"
+                    />
+                    <div className="absolute right-1.5 top-1/2 -translate-y-1/2 flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => promptImageInputRef.current?.click()}
+                        disabled={aiProcessing}
+                        title="Attach image"
+                        className="p-1.5 rounded-xl text-slate-400 hover:text-brand-600 hover:bg-blue-50 transition cursor-pointer"
+                      >
+                        <Paperclip className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={aiProcessing || (!aiPrompt.trim() && !promptImage)}
+                        className="p-2 bg-brand-600 hover:bg-brand-700 disabled:opacity-40 text-white rounded-xl flex items-center justify-center transition cursor-pointer"
+                        title="Send command"
+                      >
+                        {aiProcessing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+                      </button>
+                    </div>
+                  </form>
+                </div>
+              </div>
+            ) : (
+              /* History & Versions Tab */
+              <div className="flex-1 overflow-y-auto p-4 space-y-4 bg-slate-50/40">
+                <div className="rounded-2xl border border-blue-200/80 bg-white p-3.5 space-y-2.5 shadow-2xs">
+                  <p className="text-[11px] font-extrabold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
+                    <History className="w-3.5 h-3.5 text-brand-600" />
+                    Document Versions
                   </p>
-                )}
-
-                {/* Content View Modes */}
-                {summaryViewMode === 'takeaways' && (aiSummary.key_points || []).length > 0 ? (
-                  <div className={`mt-3 overflow-y-auto space-y-2 pr-1 ${summaryExpanded ? 'flex-1 max-h-[72vh]' : 'max-h-96'}`}>
-                    <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-2 flex items-center gap-1.5">
-                      <ListChecks className="w-3.5 h-3.5 text-indigo-600" />
-                      <span>Key Takeaways & Findings</span>
-                    </div>
-                    {(aiSummary.key_points || []).map((point, i) => (
+                  {versionError && <p className="text-[11px] font-semibold text-red-600">{versionError}</p>}
+                  {versions.map((version, idx) => {
+                    const target = version.is_original ? 'original' : version.version_id;
+                    const busy = restoringVersion === target;
+                    return (
                       <div
-                        key={i}
-                        className="group flex items-start justify-between gap-3 p-3 rounded-2xl bg-white border border-indigo-100/90 shadow-2xs hover:border-indigo-300 hover:shadow-xs transition"
+                        key={`${target || 'current'}-${idx}`}
+                        className={`flex items-center justify-between gap-2 bg-slate-50/70 border rounded-xl px-3 py-2 ${
+                          version.is_current ? 'border-brand-300 bg-brand-50/40' : 'border-slate-200'
+                        }`}
                       >
-                        <div className="flex items-start gap-2.5 min-w-0">
-                          <span className="w-5 h-5 rounded-lg bg-indigo-50 border border-indigo-200/60 text-indigo-700 font-extrabold text-[10.5px] flex items-center justify-center shrink-0 mt-0.5">
-                            {i + 1}
-                          </span>
-                          <span className="text-xs sm:text-[12.5px] leading-relaxed text-slate-800 font-medium">
-                            {point}
-                          </span>
+                        <div className="min-w-0 text-left">
+                          <p className="text-xs font-bold text-slate-800 truncate">
+                            {version.label}
+                            {version.is_current && (
+                              <span className="ml-1.5 text-[9px] uppercase text-brand-700 bg-brand-100 px-1.5 py-0.5 rounded font-extrabold">
+                                Live
+                              </span>
+                            )}
+                          </p>
+                          <p className="text-[10px] text-slate-400">
+                            {version.created_at ? new Date(version.created_at).toLocaleString() : 'Automatic snapshot'}
+                          </p>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => handleCopySinglePoint(point, i)}
-                          title="Copy this point"
-                          className="opacity-0 group-hover:opacity-100 transition p-1.5 rounded-lg bg-indigo-50 text-indigo-600 hover:bg-indigo-100 shrink-0"
-                        >
-                          {copiedPointIndex === i ? (
-                            <Check className="w-3.5 h-3.5 text-emerald-600" />
-                          ) : (
-                            <Copy className="w-3.5 h-3.5" />
-                          )}
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                ) : summaryViewMode === 'markdown' ? (
-                  <div className={`mt-3 rounded-2xl bg-slate-900 border border-slate-800 p-4 font-mono text-[11px] leading-relaxed text-indigo-200 overflow-y-auto ${summaryExpanded ? 'flex-1 max-h-[72vh]' : 'max-h-96'}`}>
-                    <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-800 text-[10px] text-slate-400 font-bold">
-                      <span className="flex items-center gap-1">
-                        <FileCode className="w-3.5 h-3.5 text-indigo-400" /> Raw Markdown Source
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => handleCopySummary(aiSummary.summary)}
-                        className="text-indigo-400 hover:text-indigo-300 flex items-center gap-1 font-bold"
-                      >
-                        <Copy className="w-3 h-3" /> Copy Raw
-                      </button>
-                    </div>
-                    <pre className="whitespace-pre-wrap select-text">{aiSummary.summary}</pre>
-                  </div>
-                ) : (
-                  <div className={`mt-3 text-slate-800 bg-white rounded-2xl p-4 sm:p-5 border border-indigo-100/90 shadow-2xs overflow-y-auto ${summaryExpanded ? 'flex-1 max-h-[72vh]' : 'max-h-96'}`}>
-                    <MarkdownRenderer content={aiSummary.summary} />
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-
-          {aiQuestions && (aiQuestions.questions || []).length > 0 && (() => {
-            const questions = aiQuestions.questions;
-            const pickFor = (qi) => quizPicks[qi];
-            const answeredCount = questions.filter(
-              (q, qi) => pickFor(qi) != null
-            ).length;
-            const correctCount = questions.filter((q, qi) => {
-              const pick = pickFor(qi);
-              return pick != null && pick === String(q.answer || '').toUpperCase();
-            }).length;
-            const allAnswered = answeredCount === questions.length;
-            const typeLabel = {
-              recall: 'Fill in the blank',
-              definition: 'Definition',
-              association: 'Related term',
-              purpose: 'Purpose',
-              cause: 'Cause / effect',
-              numeric: 'Numbers',
-              statement: 'True statement',
-              model: 'Model generated',
-            };
-            return (
-              <div className="mb-2 flex flex-col gap-2 max-h-72 overflow-y-auto rounded-2xl border border-amber-200 bg-amber-50/60 p-3">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold text-slate-600 flex items-center gap-1.5">
-                    <ListOrdered className="w-3.5 h-3.5 text-amber-600" />
-                    {questions.length} question(s)
-                    {aiQuestions.requested > questions.length
-                      ? ` requested ${aiQuestions.requested} - the document did not contain enough distinct content for the rest`
-                      : ''}
-                  </span>
-                  <div className="flex items-center gap-1.5">
-                    {answeredCount > 0 && (
-                      <span className="text-[10px] font-bold text-slate-600 tabular-nums">
-                        {correctCount}/{answeredCount} correct
-                      </span>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (quizMode) {
-                          setQuizMode(false);
-                          setQuizPicks({});
-                        } else {
-                          setQuizMode(true);
-                        }
-                      }}
-                      className="rounded-lg border border-amber-300 bg-white px-2 py-1 text-[10px] font-bold text-amber-700 hover:bg-amber-100"
-                    >
-                      {quizMode ? 'Show answers' : 'Take quiz'}
-                    </button>
-                    {quizMode && answeredCount > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => setQuizPicks({})}
-                        className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-[10px] font-bold text-slate-600 hover:bg-slate-100"
-                      >
-                        Reset
-                      </button>
-                    )}
-                    {/* Dismiss the generated set without clearing the rest of the
-                        AI panel - there was previously no way to get rid of it. */}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAiQuestions(null);
-                        setQuizMode(false);
-                        setQuizPicks({});
-                      }}
-                      title="Dismiss these questions"
-                      aria-label="Dismiss generated questions"
-                      className="rounded-lg border border-slate-300 bg-white p-1 text-slate-500 hover:bg-rose-50 hover:border-rose-300 hover:text-rose-600 transition"
-                    >
-                      <X className="w-3 h-3" />
-                    </button>
-                  </div>
-                </div>
-
-                {questions.map((q, qi) => {
-                  const pick = pickFor(qi);
-                  const correctLetter = String(q.answer || '').toUpperCase();
-                  const reveal = !quizMode || pick != null;
-                  return (
-                    <div key={qi} className="rounded-xl border border-amber-100 bg-white px-2.5 py-2">
-                      <div className="flex items-start justify-between gap-2">
-                        <p className="text-[11px] font-bold text-slate-700">
-                          {qi + 1}. {q.question}
-                        </p>
-                        {q.type && (
-                          <span className="shrink-0 rounded-md bg-slate-100 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-slate-500">
-                            {typeLabel[q.type] || q.type}
-                          </span>
+                        {version.restorable && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => handleRestoreVersion(version)}
+                            className="shrink-0 px-2.5 py-1 rounded-lg bg-white border border-blue-200 text-blue-700 text-[10px] font-bold hover:bg-blue-600 hover:text-white transition disabled:opacity-50 flex items-center gap-1 cursor-pointer"
+                          >
+                            {busy ? <Loader2 className="w-3 h-3 animate-spin" /> : <Undo2 className="w-3 h-3" />}
+                            Restore
+                          </button>
                         )}
                       </div>
-                      <ol className="mt-1 flex flex-col gap-0.5">
-                        {(q.options || []).map((opt, oi) => {
-                          const letter = String.fromCharCode(65 + oi);
-                          const isAnswer = correctLetter === letter;
-                          const isPick = pick === letter;
-                          const blank = !opt || String(opt).trim() === '';
-                          // In quiz mode the correct answer is hidden until the
-                          // question has been answered, so the user cannot
-                          // pattern-match the highlighted row.
-                          const markCorrect = reveal && isAnswer;
-                          const markWrong = quizMode && isPick && !isAnswer;
-                          const style = markCorrect
-                            ? 'bg-emerald-50 font-bold text-emerald-700'
-                            : markWrong
-                            ? 'bg-rose-50 font-bold text-rose-600'
-                            : isPick
-                            ? 'bg-blue-50 font-semibold text-blue-700'
-                            : 'text-slate-600';
-                          const row = (
-                            <>
-                              <span className="font-bold shrink-0">{letter})</span>
-                              <span className="min-w-0">{blank ? 'not produced' : opt}</span>
-                            </>
-                          );
-                          return (
-                            <li
-                              key={oi}
-                              className={`text-[11px] flex items-start gap-1.5 rounded px-1 py-0.5 ${style} ${
-                                blank ? 'italic text-slate-300' : ''
-                              }`}
-                            >
-                              {quizMode && !blank ? (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setQuizPicks((prev) => ({ ...prev, [qi]: letter }))
-                                  }
-                                  className="flex items-start gap-1.5 text-left w-full min-w-0"
-                                >
-                                  {row}
-                                </button>
-                              ) : (
-                                row
-                              )}
-                            </li>
-                          );
-                        })}
-                      </ol>
-                      {reveal && (
-                        <p className="mt-1 text-[10px] text-slate-400">
-                          {quizMode && pick != null
-                            ? pick === correctLetter
-                              ? `Correct: ${correctLetter}`
-                              : `Incorrect - the answer is ${correctLetter}`
-                            : `Answer: ${correctLetter || 'not identified'}`}
-                          {q.complete === false
-                            ? ' - the model output was truncated for this one'
-                            : ''}
-                        </p>
-                      )}
-                    </div>
-                  );
-                })}
+                    );
+                  })}
+                  {versions.length === 0 && (
+                    <p className="text-xs text-slate-400 italic">No snapshots saved yet.</p>
+                  )}
+                </div>
 
-                {quizMode && allAnswered && (
-                  <div className="rounded-xl border border-amber-200 bg-white px-2.5 py-2 text-[11px] font-bold text-slate-700">
-                    {correctCount === questions.length
-                      ? `Perfect score: ${correctCount}/${questions.length}.`
-                      : `You scored ${correctCount} out of ${questions.length}.`}
-                  </div>
-                )}
+                <div className="rounded-2xl border border-slate-200 bg-white p-3.5 space-y-2 shadow-2xs">
+                  <p className="text-[11px] font-extrabold text-slate-800 uppercase tracking-wider">
+                    Edit Activity Log
+                  </p>
+                  {doc.edit_history && doc.edit_history.length > 0 ? (
+                    doc.edit_history.slice().reverse().map((entry, idx) => (
+                      <div key={idx} className="rounded-xl border border-slate-100 bg-slate-50/70 p-2.5 text-left">
+                        <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">{entry.date}</p>
+                        <p className="text-xs text-slate-700 mt-0.5 font-medium">{entry.action}</p>
+                      </div>
+                    ))
+                  ) : (
+                    <p className="text-xs text-slate-400 italic">No edits recorded yet.</p>
+                  )}
+                </div>
               </div>
-            );
-          })()}
-
-          {promptImage && (
-            <div className="mb-2 flex items-center gap-3 rounded-2xl border border-blue-200 bg-blue-50/70 px-3 py-2 shadow-2xs">
-              <img
-                src={promptImage.previewUrl}
-                alt="Replacement to upload"
-                className="h-12 w-auto object-contain rounded-lg bg-white border border-slate-200 shadow-2xs"
-              />
-              <span className="min-w-0 flex-1">
-                <span className="flex items-center gap-1.5 text-xs font-bold text-slate-700">
-                  <span className="px-1.5 py-0.5 rounded bg-blue-600 text-white text-[9px] font-black tracking-wide">
-                    {promptImage.isPasted ? 'PASTED' : 'ATTACHED'}
-                  </span>
-                  <span className="truncate">{promptImage.file.name}</span>
-                </span>
-                <span className="block text-[10px] text-slate-500 mt-0.5">
-                  Ready to replace! Type &ldquo;replace the image 1 by this&rdquo; or click &ldquo;Replace&rdquo; on any image above.
-                </span>
-              </span>
-              <button
-                type="button"
-                onClick={clearPromptImage}
-                disabled={aiProcessing || replacingImageIndex !== null}
-                className="p-1.5 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition disabled:opacity-40"
-                title="Remove attachment"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-          )}
-
-          {/* Slash Commands Dropdown */}
-          {slashMenuOpen && (
-            <div className="mb-2 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg flex flex-col gap-0.5 animate-in fade-in slide-in-from-bottom-2 duration-150">
-              <span className="px-2 py-1 text-[10px] font-bold text-slate-400 uppercase tracking-wider">Slash Commands</span>
-              <button
-                type="button"
-                onClick={() => {
-                  setAiPrompt('');
-                  setSlashMenuOpen(false);
-                  setShowImageModule(true);
-                  fetchImageInventory();
-                }}
-                className="flex items-center gap-2 px-2.5 py-1.5 text-left rounded-lg hover:bg-blue-50 hover:text-blue-700 text-xs text-slate-700 font-medium transition"
-              >
-                <div className="p-1 rounded bg-blue-100 text-blue-600 font-bold text-[10px]">/image</div>
-                <div>
-                  <span className="font-bold">Image Module</span>
-                  <span className="text-[10px] text-slate-400 ml-1.5">Detect, view & replace document images</span>
-                </div>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setAiPrompt('Summarize this document');
-                  setSlashMenuOpen(false);
-                }}
-                className="flex items-center gap-2 px-2.5 py-1.5 text-left rounded-lg hover:bg-indigo-50 hover:text-indigo-700 text-xs text-slate-700 font-medium transition"
-              >
-                <div className="p-1 rounded bg-indigo-100 text-indigo-600 font-bold text-[10px]">/summarize</div>
-                <div>
-                  <span className="font-bold">Summarize Document</span>
-                  <span className="text-[10px] text-slate-400 ml-1.5">Create concise summary</span>
-                </div>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setAiPrompt('Generate 5 MCQs');
-                  setSlashMenuOpen(false);
-                }}
-                className="flex items-center gap-2 px-2.5 py-1.5 text-left rounded-lg hover:bg-amber-50 hover:text-amber-700 text-xs text-slate-700 font-medium transition"
-              >
-                <div className="p-1 rounded bg-amber-100 text-amber-600 font-bold text-[10px]">/quiz</div>
-                <div>
-                  <span className="font-bold">Quiz Generator</span>
-                  <span className="text-[10px] text-slate-400 ml-1.5">5 interactive MCQs</span>
-                </div>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setAiPrompt('Create study notes from this document');
-                  setSlashMenuOpen(false);
-                }}
-                className="flex items-center gap-2 px-2.5 py-1.5 text-left rounded-lg hover:bg-emerald-50 hover:text-emerald-700 text-xs text-slate-700 font-medium transition"
-              >
-                <div className="p-1 rounded bg-emerald-100 text-emerald-600 font-bold text-[10px]">/notes</div>
-                <div>
-                  <span className="font-bold">Study Notes</span>
-                  <span className="text-[10px] text-slate-400 ml-1.5">Structured notes &amp; recall questions</span>
-                </div>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setAiPrompt('Extract 10 keywords from this document');
-                  setSlashMenuOpen(false);
-                }}
-                className="flex items-center gap-2 px-2.5 py-1.5 text-left rounded-lg hover:bg-cyan-50 hover:text-cyan-700 text-xs text-slate-700 font-medium transition"
-              >
-                <div className="p-1 rounded bg-cyan-100 text-cyan-700 font-bold text-[10px]">/keywords</div>
-                <div>
-                  <span className="font-bold">Keyword Extraction</span>
-                  <span className="text-[10px] text-slate-400 ml-1.5">Rank key terms and phrases</span>
-                </div>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setAiPrompt('Translate this document to Spanish');
-                  setSlashMenuOpen(false);
-                }}
-                className="flex items-center gap-2 px-2.5 py-1.5 text-left rounded-lg hover:bg-rose-50 hover:text-rose-700 text-xs text-slate-700 font-medium transition"
-              >
-                <div className="p-1 rounded bg-rose-100 text-rose-600 font-bold text-[10px]">/translate</div>
-                <div>
-                  <span className="font-bold">Translate</span>
-                  <span className="text-[10px] text-slate-400 ml-1.5">Document or selection into another language</span>
-                </div>
-              </button>
-            </div>
-          )}
-
-          {/* Quick command chips */}
-          <div className="mb-2 flex items-center justify-between">
-            <div className="flex items-center gap-1.5 overflow-x-auto py-0.5">
-              <button
-                type="button"
-                onClick={() => {
-                  setShowImageModule((prev) => {
-                    const next = !prev;
-                    if (next) fetchImageInventory();
-                    return next;
-                  });
-                }}
-                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold transition border ${
-                  showImageModule
-                    ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
-                    : 'bg-white text-slate-600 border-slate-200 hover:border-blue-300 hover:text-blue-600'
-                }`}
-              >
-                <ImageIcon className="w-3.5 h-3.5" />
-                <span>/image</span>
-                {imageInventory.length > 0 && (
-                  <span className={`px-1.5 py-0.2 rounded-full text-[9px] font-black ${
-                    showImageModule ? 'bg-white/20 text-white' : 'bg-blue-100 text-blue-700'
-                  }`}>
-                    {imageInventory.length}
-                  </span>
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={() => setAiPrompt('Summarize this document')}
-                className="px-2.5 py-1 rounded-lg text-xs font-semibold text-slate-600 bg-white border border-slate-200 hover:border-indigo-300 hover:text-indigo-600 transition"
-              >
-                /summarize
-              </button>
-              <button
-                type="button"
-                onClick={() => setAiPrompt('Generate 5 MCQs')}
-                className="px-2.5 py-1 rounded-lg text-xs font-semibold text-slate-600 bg-white border border-slate-200 hover:border-amber-300 hover:text-amber-600 transition"
-              >
-                /quiz
-              </button>
-              <button
-                type="button"
-                onClick={() => setAiPrompt('Create study notes from this document')}
-                className="px-2.5 py-1 rounded-lg text-xs font-semibold text-slate-600 bg-white border border-slate-200 hover:border-emerald-300 hover:text-emerald-600 transition"
-              >
-                /notes
-              </button>
-              <button
-                type="button"
-                onClick={() => setAiPrompt('Extract 10 keywords from this document')}
-                className="px-2.5 py-1 rounded-lg text-xs font-semibold text-slate-600 bg-white border border-slate-200 hover:border-cyan-300 hover:text-cyan-700 transition"
-              >
-                /keywords
-              </button>
-              <button
-                type="button"
-                onClick={() => setAiPrompt('Translate this document to Spanish')}
-                className="px-2.5 py-1 rounded-lg text-xs font-semibold text-slate-600 bg-white border border-slate-200 hover:border-rose-300 hover:text-rose-600 transition"
-              >
-                /translate
-              </button>
-            </div>
-            <div className="flex items-center gap-2">
-              {activeSelection && (
-                <div className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] bg-indigo-50 border border-indigo-200 text-indigo-700 shadow-xs animate-in fade-in">
-                  <span className="font-bold">Selection:</span>
-                  <span className="truncate max-w-[220px] italic">"{activeSelection.text}"</span>
-                  <button
-                    type="button"
-                    onClick={() => setActiveSelection(null)}
-                    className="p-0.5 hover:bg-indigo-200/50 rounded-full text-indigo-500 transition"
-                    title="Clear active selection"
-                  >
-                    <X className="w-3 h-3" />
-                  </button>
-                </div>
-              )}
-              {promptImage && (
-                <span className="text-[10px] font-bold text-blue-600 bg-blue-50 px-2 py-0.5 rounded-full border border-blue-200">
-                  📋 Pasted Picture Ready
-                </span>
-              )}
-            </div>
-          </div>
-
-          <div className="relative rounded-2xl border border-slate-200 bg-slate-50 focus-within:border-blue-400 focus-within:ring-2 focus-within:ring-blue-100 transition shadow-sm">
-            <input
-              type="text"
-              value={aiPrompt}
-              onChange={(e) => {
-                const val = e.target.value;
-                setAiPrompt(val);
-                if (val === '/') {
-                  setSlashMenuOpen(true);
-                } else if (slashMenuOpen && !val.startsWith('/')) {
-                  setSlashMenuOpen(false);
-                }
-                if (val.trim().toLowerCase() === '/image' || val.trim().toLowerCase() === '/images') {
-                  setShowImageModule(true);
-                  fetchImageInventory();
-                  setSlashMenuOpen(false);
-                }
-              }}
-              onPaste={handleCommandPaste}
-              placeholder={
-                promptImage
-                  ? 'Type e.g. "Replace the logo with this", "Use this as header image", or "Replace image 1"'
-                  : activeSelection
-                    ? `Command for selection: e.g. "Make this more professional", "Make this shorter", "Change heading to blue"`
-                    : 'Universal Command Bar: "Change headings to blue", "Delete column 2", "Summarize in 5 points", "Replace X with Y"...'
-              }
-              disabled={aiProcessing}
-              className="w-full bg-transparent py-3 pl-4 pr-24 outline-none text-sm text-slate-700 disabled:opacity-50 placeholder:text-slate-400"
-            />
-            <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => promptImageInputRef.current?.click()}
-                disabled={aiProcessing}
-                title="Attach a picture to replace an image in the document"
-                className={`p-2 rounded-xl transition disabled:opacity-40 ${
-                  promptImage
-                    ? 'bg-blue-100 text-blue-700'
-                    : 'text-slate-400 hover:text-blue-600 hover:bg-blue-50'
-                }`}
-              >
-                <Paperclip className="w-4 h-4" />
-              </button>
-              <button
-                type="submit"
-                disabled={aiProcessing || (!aiPrompt.trim() && !promptImage)}
-                className="p-2.5 bg-gradient-to-r from-brand-600 to-indigo-600 hover:from-brand-700 hover:to-indigo-700 disabled:opacity-40 disabled:cursor-not-allowed text-white rounded-xl flex items-center gap-1.5 shadow-md shadow-blue-500/20 transition"
-              >
-                {aiProcessing ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <Send className="w-4 h-4" />
-                )}
-              </button>
-            </div>
-          </div>
-        </form>
+            )}
+          </aside>
+        )}
       </div>
 
-      {/* Floating Save Edits Bar */}
-      {pendingEditCount > 0 && viewMode === 'edit' && (
-        <div className="fixed bottom-24 left-1/2 -translate-x-1/2 bg-slate-900 text-white px-5 py-3.5 rounded-2xl shadow-2xl flex flex-col gap-2.5 z-50 border border-slate-800 animate-in fade-in slide-in-from-bottom-4 duration-300">
-          {saveError && (
-            <div className="flex items-start gap-2 text-[11px] font-semibold text-red-300 bg-red-500/10 border border-red-500/30 rounded-lg px-2.5 py-1.5">
-              <AlertTriangle className="w-3.5 h-3.5 mt-px shrink-0" />
-              <span className="min-w-0 break-words">{saveError} Your changes are still unsaved.</span>
-            </div>
-          )}
-          <div className="flex items-center gap-4">
-            <div className="text-left">
-              <p className="text-xs font-bold">{pendingEditCount} unsaved change{pendingEditCount === 1 ? '' : 's'}</p>
-              <p className="text-[9px] text-slate-400">
-                {undoDepth > 0 || redoDepth > 0
-                  ? `Ctrl+Z to undo (${undoDepth} step${undoDepth === 1 ? '' : 's'} back)`
-                  : 'Save changes to write back to the document file.'}
-              </p>
-            </div>
-            <div className="flex gap-2">
-              <div className="flex items-center rounded-xl bg-slate-800 overflow-hidden">
+      {/* Expanded Summary Modal (Triggered when user clicks "Open Full View & Export" inside chat) */}
+      {aiSummary && summaryExpanded && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-slate-900/60 backdrop-blur-sm">
+          <div className="w-full max-w-4xl max-h-[90vh] bg-white rounded-3xl border border-slate-200 shadow-2xl p-5 sm:p-6 flex flex-col">
+            <div className="flex flex-wrap items-center justify-between gap-2.5 pb-3 border-b border-slate-200">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-brand-600 flex items-center justify-center text-white">
+                  <Sparkles className="w-4 h-4" />
+                </div>
+                <div className="text-left">
+                  <h3 className="text-sm font-extrabold text-slate-900">AI Document Output</h3>
+                  <p className="text-[11px] text-slate-500">{aiSummary.source || 'whole document'} • {aiSummary.engine || 'RapidDoc AI'}</p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <div className="flex items-center bg-slate-100 rounded-xl p-0.5 text-[11px] font-semibold">
+                  <button
+                    type="button"
+                    onClick={() => setSummaryViewMode('executive')}
+                    className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${summaryViewMode === 'executive' ? 'bg-white text-brand-700 font-bold shadow-2xs' : 'text-slate-600'}`}
+                  >
+                    Formatted View
+                  </button>
+                  {(aiSummary.key_points || []).length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setSummaryViewMode('takeaways')}
+                      className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${summaryViewMode === 'takeaways' ? 'bg-white text-brand-700 font-bold shadow-2xs' : 'text-slate-600'}`}
+                    >
+                      Key Takeaways ({aiSummary.key_points.length})
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setSummaryViewMode('markdown')}
+                    className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${summaryViewMode === 'markdown' ? 'bg-white text-brand-700 font-bold shadow-2xs' : 'text-slate-600'}`}
+                  >
+                    Markdown
+                  </button>
+                </div>
+
                 <button
                   type="button"
-                  onClick={undo}
-                  disabled={!canUndo || savingEdits}
-                  title="Undo (Ctrl+Z)"
-                  aria-label="Undo last change"
-                  className="px-2.5 py-2 text-slate-300 hover:text-white hover:bg-slate-700 disabled:opacity-30 disabled:cursor-not-allowed transition"
+                  onClick={() => handleCopySummary(aiSummary.summary)}
+                  className="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center gap-1 cursor-pointer"
                 >
-                  <Undo2 className="w-3.5 h-3.5" />
+                  {summaryCopied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span>{summaryCopied ? 'Copied' : 'Copy'}</span>
                 </button>
+
+                {SUMMARY_FORMATS.map((fmt) => (
+                  <button
+                    key={fmt.value}
+                    type="button"
+                    disabled={summaryExporting === fmt.value}
+                    onClick={() => handleExportSummary(fmt.value)}
+                    className="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-white border border-slate-200 hover:border-brand-300 text-slate-700 flex items-center gap-1 cursor-pointer"
+                  >
+                    {summaryExporting === fmt.value ? <Loader2 className="w-3 h-3 animate-spin" /> : <Download className="w-3 h-3" />}
+                    <span>.{fmt.label}</span>
+                  </button>
+                ))}
+
                 <button
                   type="button"
-                  onClick={redo}
-                  disabled={!canRedo || savingEdits}
-                  title="Redo (Ctrl+Shift+Z)"
-                  aria-label="Redo last change"
-                  className="px-2.5 py-2 text-slate-300 hover:text-white hover:bg-slate-700 disabled:opacity-30 disabled:cursor-not-allowed border-l border-slate-700 transition"
+                  onClick={() => { setSummaryExpanded(false); setAiSummary(null); setSummaryExportError(''); }}
+                  className="p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
                 >
-                  <Redo2 className="w-3.5 h-3.5" />
+                  <X className="w-4 h-4" />
                 </button>
               </div>
-              <button
-                onClick={() => { replaceAllEdits({}); setEditingIndex(null); setSaveError(''); }}
-                disabled={savingEdits}
-                title="Discard all unsaved changes (this can be undone)"
-                className="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white font-semibold rounded-xl text-xs transition"
-              >
-                Discard
-              </button>
-              <button
-                onClick={handleSaveEdits}
-                disabled={savingEdits}
-                className="px-4 py-2 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white font-bold rounded-xl text-xs flex items-center gap-2 shadow-lg shadow-blue-500/20 transition"
-              >
-                {savingEdits ? (
-                  <>
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    <span>Saving...</span>
-                  </>
-                ) : (
-                  <>
-                    <Save className="w-3.5 h-3.5" />
-                    <span>Save Changes</span>
-                  </>
-                )}
-              </button>
+            </div>
+
+            {summaryExportError && (
+              <p className="mt-2 text-xs font-semibold text-red-600 bg-red-50 border border-red-200 rounded-xl p-2">{summaryExportError}</p>
+            )}
+
+            <div className="mt-3 flex-1 overflow-y-auto pr-1 text-left">
+              {summaryViewMode === 'takeaways' && (aiSummary.key_points || []).length > 0 ? (
+                <div className="space-y-2">
+                  {aiSummary.key_points.map((point, i) => (
+                    <div key={i} className="group flex items-start justify-between gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200">
+                      <div className="flex items-start gap-2.5">
+                        <span className="w-5 h-5 rounded-md bg-brand-100 text-brand-700 font-bold text-xs flex items-center justify-center shrink-0 mt-0.5">{i + 1}</span>
+                        <span className="text-xs sm:text-sm text-slate-800 font-medium">{point}</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleCopySinglePoint(point, i)}
+                        className="opacity-0 group-hover:opacity-100 p-1 rounded bg-white border border-slate-200 text-slate-600 hover:text-brand-600 cursor-pointer"
+                      >
+                        {copiedPointIndex === i ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              ) : summaryViewMode === 'markdown' ? (
+                <div className="rounded-2xl bg-slate-900 p-4 font-mono text-xs text-indigo-200 overflow-x-auto">
+                  <pre className="whitespace-pre-wrap select-text">{aiSummary.summary}</pre>
+                </div>
+              ) : (
+                <div className="bg-slate-50/50 rounded-2xl p-5 border border-slate-200/80 text-slate-800">
+                  <MarkdownRenderer content={aiSummary.summary} />
+                </div>
+              )}
             </div>
           </div>
         </div>

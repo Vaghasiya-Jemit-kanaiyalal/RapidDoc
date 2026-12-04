@@ -57,6 +57,10 @@ def api(monkeypatch):
     monkeypatch.setattr(auth, "db_conn", SimpleNamespace(get_db=lambda: fake_db))
     monkeypatch.setattr(auth.settings, "OTP_RESEND_COOLDOWN_SECONDS", 0)
     monkeypatch.setattr(auth.settings, "OTP_DEV_MODE", True)
+    monkeypatch.setattr(auth.settings, "SMTP_HOST", "")
+    monkeypatch.setattr(auth.settings, "SMTP_USER", "")
+    monkeypatch.setattr(auth.settings, "SMTP_PASSWORD", "")
+    monkeypatch.setattr(auth.settings, "SMTP_FROM", "")
 
     app = FastAPI()
     app.include_router(auth.router)

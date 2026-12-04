@@ -782,12 +782,15 @@ const LandingPage = ({ onNavigate }) => {
   );
 };
 
-const Dashboard = ({ token, user, onLogout, onSelectDocument, onHome }) => {
+const Dashboard = ({ token, user, onLogout, onSelectDocument, onHome, onNavigate }) => {
   const [documents, setDocuments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [showClearConfirm, setShowClearConfirm] = useState(false);
   const [clearingHistory, setClearingHistory] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'in_progress' | 'finalized'
+  const [fileFilter, setFileFilter] = useState('all'); // 'all' | 'pdf' | 'docx'
 
   const fetchDocuments = async () => {
     try {
@@ -809,7 +812,6 @@ const Dashboard = ({ token, user, onLogout, onSelectDocument, onHome }) => {
   // Direct-open: after upload, immediately open the document in workspace
   const handleUploadSuccess = (newDoc) => {
     setDocuments([newDoc, ...documents]);
-    // Jump straight to workspace with the newly uploaded document
     onSelectDocument(newDoc);
   };
 
@@ -846,265 +848,381 @@ const Dashboard = ({ token, user, onLogout, onSelectDocument, onHome }) => {
   const finalizedCount = documents.filter(isFinalizedDoc).length;
   const activePipelines = documents.filter(d => !isFinalizedDoc(d));
 
-  // Stat card data with brand-consistent colors
+  const filteredDocuments = documents.filter((doc) => {
+    const matchesSearch = !searchQuery.trim() || doc.name?.toLowerCase().includes(searchQuery.trim().toLowerCase());
+    const matchesStatus =
+      statusFilter === 'all' ||
+      (statusFilter === 'finalized' && isFinalizedDoc(doc)) ||
+      (statusFilter === 'in_progress' && !isFinalizedDoc(doc));
+    const matchesType = fileFilter === 'all' || doc.file_type?.toLowerCase() === fileFilter;
+    return matchesSearch && matchesStatus && matchesType;
+  });
+
+  const userInitials = (user?.name || 'U')
+    .split(/\s+/)
+    .map((part) => part[0])
+    .join('')
+    .slice(0, 2)
+    .toUpperCase();
+
   const statCards = [
     {
       label: 'Total Documents',
       value: documents.length,
       icon: FolderOpen,
-      gradient: 'from-brand-600 to-indigo-600',
-      lightBg: 'bg-brand-50',
-      lightBorder: 'border-brand-100',
-      textColor: 'text-brand-700',
-      accentBar: 'bg-gradient-to-r from-brand-500 to-indigo-500',
+      iconClass: 'bg-brand-50 text-brand-600 border-brand-100',
+      valueClass: 'text-slate-900',
     },
     {
       label: 'In Progress',
       value: activePipelines.length,
       icon: Activity,
-      gradient: 'from-indigo-600 to-purple-600',
-      lightBg: 'bg-indigo-50',
-      lightBorder: 'border-indigo-100',
-      textColor: 'text-indigo-700',
-      accentBar: 'bg-gradient-to-r from-indigo-500 to-purple-500',
+      iconClass: 'bg-amber-50 text-amber-600 border-amber-100',
+      valueClass: 'text-slate-900',
     },
     {
       label: 'Finalized',
       value: finalizedCount,
       icon: CheckCircle2,
-      gradient: 'from-emerald-500 to-teal-600',
-      lightBg: 'bg-emerald-50',
-      lightBorder: 'border-emerald-100',
-      textColor: 'text-emerald-700',
-      accentBar: 'bg-gradient-to-r from-emerald-400 to-teal-500',
+      iconClass: 'bg-emerald-50 text-emerald-600 border-emerald-100',
+      valueClass: 'text-slate-900',
     },
   ];
 
   return (
-    <div className="min-h-screen bg-white flex flex-col text-ink font-sans relative">
-      {/* Background ambient gradients matching landing page */}
-      <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
-        <div className="absolute inset-0 bg-[radial-gradient(at_18%_22%,rgba(54,92,255,0.06)_0px,transparent_50%),radial-gradient(at_85%_12%,rgba(54,92,255,0.04)_0px,transparent_45%),radial-gradient(at_72%_88%,rgba(139,92,246,0.03)_0px,transparent_50%)]" />
-        <motion.div 
-          animate={{ scale: [1, 1.1, 1], opacity: [0.2, 0.35, 0.2] }}
-          transition={{ duration: 8, repeat: Infinity, ease: 'easeInOut' }}
-          className="absolute top-[-15%] left-[-8%] w-[500px] h-[500px] bg-brand-600/8 rounded-full blur-[100px]" 
-        />
-        <motion.div 
-          animate={{ scale: [1, 1.15, 1], opacity: [0.15, 0.3, 0.15] }}
-          transition={{ duration: 10, repeat: Infinity, ease: 'easeInOut', delay: 1 }}
-          className="absolute bottom-[-15%] right-[-10%] w-[550px] h-[550px] bg-indigo-400/8 rounded-full blur-[120px]" 
-        />
-      </div>
-
-      {/* Header */}
-      <header className="bg-white/80 backdrop-blur-xl border-b border-borderline/40 sticky top-0 z-30">
-        <div className="w-full px-4 sm:px-6 lg:px-8 h-[72px] flex justify-between items-center">
+    <div className="min-h-screen bg-slate-50 flex text-slate-900 font-sans">
+      {/* Left Enterprise Workspace Sidebar (Desktop) */}
+      <aside className="hidden lg:flex w-64 shrink-0 flex-col bg-white border-r border-slate-200 sticky top-0 h-screen">
+        <div className="h-[68px] px-5 border-b border-slate-100 flex items-center justify-between">
           <button
+            type="button"
             onClick={onHome}
-            className="shrink-0 cursor-pointer rounded-2xl transition hover:scale-105 active:scale-95 flex items-center gap-2.5 group"
-            title="Go to Home"
-            aria-label="RapidDoc Home"
+            className="flex items-center gap-2.5 group cursor-pointer"
           >
-            <img src={loadingEffect} alt="RapidDoc Logo" className="w-[46px] h-[46px] object-contain drop-shadow-xs" />
-            <span className="text-xl font-black tracking-tight text-slate-900 group-hover:text-brand-600 transition-colors hidden sm:inline select-none">
-              Rapid<span className="text-brand-600">Doc</span>
-            </span>
+            <img src={loadingEffect} alt="RapidDoc Logo" className="w-9 h-9 object-contain" />
+            <div className="text-left">
+              <span className="text-lg font-black tracking-tight text-slate-900 block leading-none">
+                Rapid<span className="text-brand-600">Doc</span>
+              </span>
+              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                AI Studio
+              </span>
+            </div>
           </button>
+        </div>
 
-          <div className="flex items-center gap-2.5">
-            <motion.button
-              whileHover={{ scale: 1.03 }}
-              whileTap={{ scale: 0.97 }}
+        <nav className="flex-1 p-3.5 space-y-6 overflow-y-auto">
+          <div>
+            <p className="px-3 mb-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+              Library Views
+            </p>
+            <div className="space-y-1">
+              {[
+                { id: 'all', label: 'All Documents', count: documents.length, icon: FolderOpen },
+                { id: 'in_progress', label: 'In Progress', count: activePipelines.length, icon: Activity },
+                { id: 'finalized', label: 'Finalized', count: finalizedCount, icon: CheckCircle2 },
+              ].map(({ id, label, count, icon: Icon }) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setStatusFilter(id)}
+                  className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
+                    statusFilter === id
+                      ? 'bg-brand-50 text-brand-700 border border-brand-100'
+                      : 'text-slate-600 hover:bg-slate-100/80 hover:text-slate-900 border border-transparent'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Icon className="w-4 h-4 shrink-0" />
+                    <span>{label}</span>
+                  </span>
+                  <span className={`px-2 py-0.5 rounded-full text-[10px] tabular-nums ${
+                    statusFilter === id ? 'bg-brand-600 text-white' : 'bg-slate-100 text-slate-500'
+                  }`}>
+                    {count}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <p className="px-3 mb-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+              Resources
+            </p>
+            <div className="space-y-1">
+              <button
+                type="button"
+                onClick={() => onNavigate && onNavigate('help')}
+                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100/80 hover:text-slate-900 transition cursor-pointer"
+              >
+                <HelpCircle className="w-4 h-4 text-slate-400" />
+                <span>Help &amp; Support</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate && onNavigate('privacy')}
+                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100/80 hover:text-slate-900 transition cursor-pointer"
+              >
+                <Shield className="w-4 h-4 text-slate-400" />
+                <span>Privacy &amp; Legal</span>
+              </button>
+              <button
+                type="button"
+                onClick={onHome}
+                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100/80 hover:text-slate-900 transition cursor-pointer"
+              >
+                <Home className="w-4 h-4 text-slate-400" />
+                <span>Back to Landing Page</span>
+              </button>
+            </div>
+          </div>
+        </nav>
+
+        {/* Account Footer */}
+        <div className="p-3.5 border-t border-slate-100 bg-slate-50/60">
+          <div className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-white border border-slate-200/80">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-lg bg-brand-600 text-white text-xs font-extrabold flex items-center justify-center shrink-0">
+                {userInitials}
+              </div>
+              <div className="min-w-0 text-left">
+                <p className="text-xs font-bold text-slate-900 truncate">{user ? user.name : 'Workspace User'}</p>
+                <p className="text-[10px] text-slate-400 truncate">{user?.email || 'Active Session'}</p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onLogout}
+              className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition cursor-pointer shrink-0"
+              title="Sign out"
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      </aside>
+
+      {/* Main Content Shell */}
+      <div className="flex-1 flex flex-col min-w-0">
+        {/* Top Utility Header */}
+        <header className="h-[68px] bg-white border-b border-slate-200 px-4 sm:px-8 flex items-center justify-between gap-4 sticky top-0 z-30">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
               onClick={onHome}
-              className="flex items-center gap-1.5 px-3.5 py-2 text-secondary hover:text-brand-600 bg-white border border-borderline/60 hover:border-brand-200 rounded-xl text-xs font-bold transition shadow-2xs cursor-pointer"
+              className="lg:hidden shrink-0 flex items-center gap-2 cursor-pointer"
               title="Go to Home"
             >
-              <Home className="w-3.5 h-3.5" />
-              <span>Home</span>
-            </motion.button>
-            <div className="flex items-center gap-2 px-3 py-1.5 bg-white border border-borderline/60 rounded-xl text-xs font-bold text-ink shadow-2xs">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-              <span className="max-w-[120px] truncate">{user ? user.name : 'User'}</span>
+              <img src={loadingEffect} alt="RapidDoc Logo" className="w-8 h-8 object-contain" />
+              <span className="text-base font-black text-slate-900">
+                Rapid<span className="text-brand-600">Doc</span>
+              </span>
+            </button>
+
+            <div className="relative flex-1 max-w-md hidden sm:block">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search your documents by name..."
+                className="w-72 md:w-80 pl-10 pr-4 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl text-slate-800 placeholder:text-slate-400 focus:bg-white focus:border-brand-500 focus:ring-2 focus:ring-brand-500/15 outline-none transition"
+              />
             </div>
-            <motion.button 
-              whileHover={{ scale: 1.05 }}
-              whileTap={{ scale: 0.95 }}
+          </div>
+
+          <div className="flex items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => onNavigate && onNavigate('help')}
+              className="lg:hidden flex items-center gap-1.5 px-3 py-1.5 text-slate-600 hover:text-brand-600 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold transition cursor-pointer"
+            >
+              <HelpCircle className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Help</span>
+            </button>
+            <button
+              type="button"
+              onClick={onHome}
+              className="lg:hidden flex items-center gap-1.5 px-3 py-1.5 text-slate-600 hover:text-brand-600 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold transition cursor-pointer"
+            >
+              <Home className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Home</span>
+            </button>
+            {documents.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowClearConfirm(true)}
+                className="flex items-center gap-1.5 px-3.5 py-2 text-slate-600 hover:text-red-600 bg-white border border-slate-200 hover:border-red-200 rounded-xl text-xs font-bold transition cursor-pointer"
+                title="Clear document history"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Clear All</span>
+              </button>
+            )}
+            <button
+              type="button"
               onClick={onLogout}
-              className="p-2 text-secondary hover:text-red-600 bg-white border border-borderline/60 hover:border-red-200 rounded-xl transition shadow-2xs cursor-pointer"
+              className="lg:hidden p-2 text-slate-500 hover:text-red-600 bg-white border border-slate-200 rounded-xl transition cursor-pointer"
               title="Logout"
             >
               <LogOut className="w-4 h-4" />
-            </motion.button>
+            </button>
           </div>
-        </div>
-      </header>
+        </header>
 
-      {/* Content */}
-      <main className="max-w-6xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-8 flex-grow space-y-7 relative z-10">
-        
-        {/* ── Page Title Row with Clear History ── */}
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 text-left">
-          <div>
-            <motion.h2 
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              className="text-3xl font-extrabold text-ink tracking-tight"
-            >
-              Your Document Hub
-            </motion.h2>
-            <motion.p 
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.05 }}
-              className="text-sm text-secondary mt-1"
-            >
-              Upload, edit, and transform your documents with AI-powered intelligence.
-            </motion.p>
+        {/* Main Workspace Hub Content */}
+        <main className="max-w-6xl mx-auto w-full px-4 sm:px-8 py-7 flex-grow space-y-6">
+          {/* Welcome Banner & Search (Mobile) */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-left">
+            <div>
+              <h2 className="text-2xl font-extrabold text-slate-900 tracking-tight">
+                {user?.name ? `Welcome back, ${user.name.split(' ')[0]}` : 'Document Studio'}
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+                Upload a DOCX or PDF to launch the side-by-side AI Document Agent.
+              </p>
+            </div>
+            <div className="relative sm:hidden">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search documents..."
+                className="w-full pl-10 pr-4 py-2 text-xs bg-white border border-slate-200 rounded-xl outline-none"
+              />
+            </div>
           </div>
 
-          {/* Clear History Button */}
-          {documents.length > 0 && (
-            <motion.button
-              initial={{ opacity: 0, scale: 0.9 }}
-              animate={{ opacity: 1, scale: 1 }}
-              whileHover={{ scale: 1.03 }}
-              whileTap={{ scale: 0.97 }}
-              onClick={() => setShowClearConfirm(true)}
-              className="flex items-center gap-1.5 px-4 py-2 text-secondary hover:text-red-600 bg-white border border-borderline/60 hover:border-red-200 rounded-xl text-xs font-bold transition shadow-2xs cursor-pointer shrink-0"
-              title="Clear document history"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-              <span>Clear History</span>
-            </motion.button>
-          )}
-        </div>
-
-        {/* ── Glassmorphic Stats Cards ── */}
-        <motion.div 
-          initial={{ opacity: 0, y: 15 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.1 }}
-          className="grid grid-cols-1 sm:grid-cols-3 gap-4"
-        >
-          {statCards.map((card, index) => (
-            <motion.div
-              key={card.label}
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.1 + index * 0.08 }}
-              whileHover={{ y: -4, scale: 1.02 }}
-              className={`relative overflow-hidden rounded-2xl bg-white/90 backdrop-blur-md border ${card.lightBorder} shadow-card hover:shadow-card-hover transition-all duration-300 p-5 flex flex-col justify-between min-h-[120px]`}
-            >
-              {/* Line 1: Top-Left Text */}
-              <div className="text-left">
-                <p className="text-[11px] sm:text-xs uppercase font-extrabold text-secondary tracking-wider">
-                  {card.label}
-                </p>
-              </div>
-
-              {/* Line 2: Bottom-Left Icon & Bottom-Right Count/Text */}
-              <div className="flex items-end justify-between mt-3">
-                <div className={`w-12 h-12 rounded-2xl ${card.lightBg} border ${card.lightBorder} flex items-center justify-center shrink-0 shadow-2xs`}>
-                  <card.icon className={`w-6 h-6 ${card.textColor}`} />
-                </div>
-                <div className="text-right">
-                  <p className={`text-3xl sm:text-4xl font-black ${card.textColor} tabular-nums tracking-tight leading-none`}>
+          {/* KPI Summary Strip */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            {statCards.map((card) => (
+              <div
+                key={card.label}
+                className="rounded-2xl bg-white border border-slate-200/90 p-5 flex items-center justify-between shadow-2xs"
+              >
+                <div className="text-left">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                    {card.label}
+                  </p>
+                  <p className={`text-2xl sm:text-3xl font-black tabular-nums mt-1 ${card.valueClass}`}>
                     {card.value}
                   </p>
                 </div>
+                <div className={`w-11 h-11 rounded-xl border flex items-center justify-center shrink-0 ${card.iconClass}`}>
+                  <card.icon className="w-5 h-5" />
+                </div>
               </div>
-            </motion.div>
-          ))}
-        </motion.div>
+            ))}
+          </div>
 
-        {/* ── Upload Zone ── */}
-        <motion.section 
-          initial={{ opacity: 0, y: 15 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.25 }}
-          className="space-y-3 text-left"
-        >
-          <h3 className="text-xs font-bold text-secondary uppercase tracking-wider flex items-center gap-1.5">
-            <Upload className="w-3 h-3" />
-            Upload New Document
-          </h3>
-          <UploadZone token={token} onUploadSuccess={handleUploadSuccess} />
-        </motion.section>
+          {/* Upload Zone */}
+          <section className="space-y-2.5 text-left">
+            <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
+              <Upload className="w-3.5 h-3.5 text-brand-600" />
+              New Document Upload
+            </h3>
+            <UploadZone token={token} onUploadSuccess={handleUploadSuccess} />
+          </section>
 
-        {/* Resume Editing Section ── */}
-        <ResumeEditingSection
-          documents={documents}
-          onSelectDocument={onSelectDocument}
-        />
+          {/* Resume Editing Section */}
+          <ResumeEditingSection
+            documents={documents}
+            onSelectDocument={onSelectDocument}
+          />
 
-        {/* ── Document List ── */}
-        <motion.section 
-          initial={{ opacity: 0, y: 15 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.3 }}
-          className="space-y-3 text-left pb-10"
-        >
-          <h3 className="text-xs font-bold text-secondary uppercase tracking-wider flex items-center gap-1.5">
-            <FileText className="w-3 h-3" />
-            Your Documents
-          </h3>
-          {loading ? (
-            <DocumentListSkeleton rows={4} />
-          ) : error ? (
-            <div className="p-4 bg-red-50 border border-red-200 text-red-700 text-sm rounded-2xl font-medium flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0" />
-              {error}
+          {/* Document Library Section with Filters */}
+          <section className="space-y-3 text-left pb-10">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
+                <FileText className="w-3.5 h-3.5 text-brand-600" />
+                Document Library
+                <span className="px-2 py-0.5 rounded-full bg-slate-200/70 text-slate-700 text-[10px] font-bold">
+                  {filteredDocuments.length}
+                </span>
+              </h3>
+
+              <div className="flex items-center gap-1.5 bg-white border border-slate-200 p-1 rounded-xl">
+                {[
+                  { id: 'all', label: 'All Files' },
+                  { id: 'pdf', label: 'PDF' },
+                  { id: 'docx', label: 'DOCX' },
+                ].map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setFileFilter(f.id)}
+                    className={`px-3 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+                      fileFilter === f.id
+                        ? 'bg-slate-900 text-white'
+                        : 'text-slate-500 hover:text-slate-900'
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
             </div>
-          ) : (
-            <DocumentList 
-              documents={documents} 
-              onSelectDocument={onSelectDocument}
-              onDownloadDocument={handleDownload}
-            />
-          )}
-        </motion.section>
-      </main>
 
-      {/* ── Clear History Confirmation Modal ── */}
+            {error ? (
+              <div className="p-4 bg-red-50 border border-red-200 text-red-700 text-sm rounded-2xl font-medium flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                {error}
+              </div>
+            ) : (
+              <DocumentList
+                documents={filteredDocuments}
+                loading={loading}
+                searchQuery={searchQuery}
+                fileFilter={fileFilter}
+                onSelectDocument={onSelectDocument}
+                onDownloadDocument={handleDownload}
+              />
+            )}
+          </section>
+        </main>
+      </div>
+
+      {/* Clear History Confirmation Modal */}
       <AnimatePresence>
         {showClearConfirm && (
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 bg-black/40 backdrop-blur-sm z-50 flex items-center justify-center p-4"
+            className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 flex items-center justify-center p-4"
             onClick={() => setShowClearConfirm(false)}
           >
             <motion.div
-              initial={{ scale: 0.9, opacity: 0, y: 20 }}
+              initial={{ scale: 0.95, opacity: 0, y: 10 }}
               animate={{ scale: 1, opacity: 1, y: 0 }}
-              exit={{ scale: 0.9, opacity: 0, y: 20 }}
-              transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
+              exit={{ scale: 0.95, opacity: 0, y: 10 }}
+              transition={{ duration: 0.2 }}
               onClick={(e) => e.stopPropagation()}
-              className="bg-white rounded-2xl shadow-floating border border-borderline/60 p-6 max-w-sm w-full space-y-4"
+              className="bg-white rounded-2xl shadow-2xl border border-slate-200 p-6 max-w-sm w-full space-y-4"
             >
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-xl bg-red-50 border border-red-100 flex items-center justify-center shrink-0">
                   <Trash2 className="w-5 h-5 text-red-500" />
                 </div>
                 <div>
-                  <h3 className="text-base font-extrabold text-ink">Clear Document History</h3>
-                  <p className="text-xs text-secondary mt-0.5">This will remove all your uploaded documents. This action cannot be undone.</p>
+                  <h3 className="text-base font-bold text-slate-900">Clear Document History</h3>
+                  <p className="text-xs text-slate-500 mt-0.5">This removes all uploaded documents and chat history permanently.</p>
                 </div>
               </div>
 
               <div className="flex items-center gap-2.5 pt-2">
                 <button
                   onClick={() => setShowClearConfirm(false)}
-                  className="flex-1 px-4 py-2.5 text-sm font-bold text-secondary bg-slate-100 hover:bg-slate-200 rounded-xl transition cursor-pointer"
+                  className="flex-1 px-4 py-2 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   onClick={handleClearHistory}
                   disabled={clearingHistory}
-                  className="flex-1 px-4 py-2.5 text-sm font-bold text-white bg-red-500 hover:bg-red-600 rounded-xl transition shadow-sm flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                  className="flex-1 px-4 py-2 text-xs font-bold text-white bg-red-600 hover:bg-red-700 rounded-xl transition shadow-xs flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
                 >
                   {clearingHistory ? (
                     <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
@@ -1371,6 +1489,7 @@ const MainApp = () => {
             user={user} 
             onLogout={logout} 
             onHome={() => handleNavigate('landing')}
+            onNavigate={handleNavigate}
             onSelectDocument={handleSelectDocument} 
           />
         );
@@ -1385,6 +1504,7 @@ const MainApp = () => {
               user={user} 
               onLogout={logout} 
               onHome={() => handleNavigate('landing')}
+              onNavigate={handleNavigate}
               onSelectDocument={handleSelectDocument} 
             />
           );

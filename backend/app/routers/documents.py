@@ -4,7 +4,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, Response
 from typing import Optional
 from bson import ObjectId
-from datetime import datetime
+from datetime import datetime, timezone
 from urllib.parse import quote
 import os
 import logging
@@ -62,7 +62,8 @@ from RapidDoc.backend.app.models import (
     DocumentMetadata, ContentUpdateRequest, FindReplaceRequest, AICommandRequest,
     FindVariantsRequest, SelectiveReplaceRequest, HeaderFooterRequest, PipelineUpdateRequest,
     RewriteRequest, SummarizeRequest, GenerateMCQRequest, ImageResizeRequest, SummaryExportRequest,
-    TableMutationRequest, PageSetupRequest, ImageMutationRequest, HeadingNumberingRequest
+    TableMutationRequest, PageSetupRequest, ImageMutationRequest, HeadingNumberingRequest,
+    ChatMessageCreate,
 )
 
 logger = logging.getLogger(__name__)
@@ -503,6 +504,12 @@ async def clear_document_history(current_user: dict = Depends(get_current_user))
         result = await run_in_threadpool(
             db.documents.delete_many, {"owner_id": current_user["id"]}
         )
+        try:
+            await run_in_threadpool(
+                db.chat_messages.delete_many, {"owner_id": current_user["id"]}
+            )
+        except Exception as ce:
+            logger.warning("Could not clear chat messages for user %s: %s", current_user["id"], ce)
         logger.info(
             "Cleared history for user %s: %d docs, %d files",
             current_user["id"], result.deleted_count, deleted_files,
@@ -1752,6 +1759,162 @@ async def find_replace_document_text(
         logger.error("Error executing find-replace on document: %s", e)
         raise HTTPException(status_code=500, detail="Internal server error while executing find-replace.")
 
+_CHAT_PAYLOAD_KEYS = (
+    "status", "action", "intent", "engine", "source", "summary_source", "length",
+    "summary", "key_points", "requested", "questions", "rewritten_text", "instruction",
+    "keywords", "count", "target_language", "translated_text", "answer", "notes",
+    "format", "changes", "matches_replaced", "find_text", "replace_text", "groups",
+    "total_matches", "candidates", "indexes", "image_index", "images", "theme",
+    "description", "query",
+)
+
+
+def _compact_chat_payload(result: dict) -> dict:
+    """Keep structured fields needed to re-render an assistant reply on reload."""
+    if not isinstance(result, dict):
+        return {}
+    return {k: result[k] for k in _CHAT_PAYLOAD_KEYS if k in result and result[k] is not None}
+
+
+def _persist_chat_turn(
+    db,
+    doc_id: str,
+    owner_id: str,
+    command: str,
+    selection_dict: Optional[dict],
+    has_image: bool,
+    result: dict,
+) -> None:
+    """Persist user + assistant messages for a document in MongoDB (best-effort)."""
+    try:
+        now_user = datetime.now(timezone.utc).isoformat()
+        user_entry = {
+            "doc_id": str(doc_id),
+            "owner_id": owner_id,
+            "role": "user",
+            "content": command or "",
+            "selection": selection_dict,
+            "has_image": bool(has_image),
+            "created_at": now_user,
+        }
+        now_assistant = datetime.now(timezone.utc).isoformat()
+        assistant_entry = {
+            "doc_id": str(doc_id),
+            "owner_id": owner_id,
+            "role": "assistant",
+            "content": (result or {}).get("message") or "",
+            "action": (result or {}).get("action"),
+            "engine": (result or {}).get("engine"),
+            "payload": _compact_chat_payload(result or {}),
+            "created_at": now_assistant,
+        }
+        db.chat_messages.insert_many([user_entry, assistant_entry])
+    except Exception as exc:
+        logger.warning("Failed to persist chat turn for doc %s: %s", doc_id, exc)
+
+
+@router.get("/{doc_id}/chats")
+async def list_document_chats(
+    doc_id: str,
+    current_user: dict = Depends(get_current_user),
+):
+    """Return persisted AI chat messages for this document, oldest first."""
+    try:
+        db = db_conn.get_db()
+        doc = db.documents.find_one({"_id": ObjectId(doc_id), "owner_id": current_user["id"]})
+        if not doc:
+            raise HTTPException(status_code=404, detail="Document not found")
+
+        cursor = db.chat_messages.find(
+            {"doc_id": str(doc_id), "owner_id": current_user["id"]}
+        ).sort("_id", 1)
+        messages = []
+        for msg in cursor:
+            messages.append({
+                "id": str(msg["_id"]),
+                "doc_id": msg.get("doc_id", str(doc_id)),
+                "role": msg.get("role", "assistant"),
+                "content": msg.get("content", ""),
+                "action": msg.get("action"),
+                "engine": msg.get("engine"),
+                "payload": msg.get("payload") or {},
+                "selection": msg.get("selection"),
+                "has_image": bool(msg.get("has_image", False)),
+                "created_at": msg.get("created_at"),
+            })
+        return {"chats": messages}
+    except HTTPException:
+        raise
+    except ConnectionError as e:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(e))
+    except Exception as e:
+        logger.error("Error retrieving chats for doc %s: %s", doc_id, e)
+        raise HTTPException(status_code=500, detail="Error retrieving chat history.")
+
+
+@router.post("/{doc_id}/chats")
+async def append_document_chat(
+    doc_id: str,
+    message: ChatMessageCreate,
+    current_user: dict = Depends(get_current_user),
+):
+    """Append a single chat message to a document's persistent chat log."""
+    try:
+        db = db_conn.get_db()
+        doc = db.documents.find_one({"_id": ObjectId(doc_id), "owner_id": current_user["id"]})
+        if not doc:
+            raise HTTPException(status_code=404, detail="Document not found")
+
+        entry = {
+            "doc_id": str(doc_id),
+            "owner_id": current_user["id"],
+            "role": message.role,
+            "content": message.content,
+            "action": message.action,
+            "engine": message.engine,
+            "payload": message.payload or {},
+            "selection": message.selection,
+            "has_image": bool(message.has_image),
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        }
+        res = db.chat_messages.insert_one(entry)
+        entry["id"] = str(res.inserted_id)
+        entry.pop("_id", None)
+        return entry
+    except HTTPException:
+        raise
+    except ConnectionError as e:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(e))
+    except Exception as e:
+        logger.error("Error saving chat message for doc %s: %s", doc_id, e)
+        raise HTTPException(status_code=500, detail="Error saving chat message.")
+
+
+@router.delete("/{doc_id}/chats")
+async def clear_document_chats(
+    doc_id: str,
+    current_user: dict = Depends(get_current_user),
+):
+    """Clear all saved AI chat messages for a single document."""
+    try:
+        db = db_conn.get_db()
+        doc = db.documents.find_one({"_id": ObjectId(doc_id), "owner_id": current_user["id"]})
+        if not doc:
+            raise HTTPException(status_code=404, detail="Document not found")
+
+        res = db.chat_messages.delete_many(
+            {"doc_id": str(doc_id), "owner_id": current_user["id"]}
+        )
+        return {"deleted_count": res.deleted_count}
+    except HTTPException:
+        raise
+    except ConnectionError as e:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(e))
+    except Exception as e:
+        logger.error("Error clearing chats for doc %s: %s", doc_id, e)
+        raise HTTPException(status_code=500, detail="Error clearing chat history.")
+
+
 @router.post("/{doc_id}/ai-command")
 async def ai_command_endpoint(
     doc_id: str,
@@ -1759,15 +1922,50 @@ async def ai_command_endpoint(
     current_user: dict = Depends(get_current_user)
 ):
     """Universal Natural-Language Interface for RapidDoc.
-    Understands user intent, resolves context/selection/history, and executes
-    the appropriate document operation or AI service.
+    Understands user intent, resolves context/selection/history, executes the
+    document operation or AI service, and persists the chat turn to MongoDB.
     """
     try:
         db = db_conn.get_db()
         doc = db.documents.find_one({"_id": ObjectId(doc_id), "owner_id": current_user["id"]})
         if not doc:
             raise HTTPException(status_code=404, detail="Document not found")
-        
+
+        selection_dict = None
+        if request.selection:
+            selection_dict = request.selection.dict() if hasattr(request.selection, "dict") else dict(request.selection)
+
+        result = await _execute_ai_command(db, doc, doc_id, request, current_user)
+        _persist_chat_turn(
+            db,
+            doc_id,
+            current_user["id"],
+            request.command,
+            selection_dict,
+            bool(request.has_image_upload or request.image_base64),
+            result,
+        )
+        return result
+    except HTTPException:
+        raise
+    except ConnectionError as e:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(e)
+        )
+    except Exception as e:
+        logger.exception("Error in AI command endpoint: %s", e)
+        raise HTTPException(status_code=500, detail="Internal server error while processing the AI command.")
+
+
+async def _execute_ai_command(
+    db,
+    doc: dict,
+    doc_id: str,
+    request: AICommandRequest,
+    current_user: dict,
+):
+    if True:
         file_path = storage_service.get_file_path(doc["storage_path"])
 
         history_list = []
@@ -2940,17 +3138,6 @@ async def ai_command_endpoint(
             "engine": intent.get("engine"),
             "message": "I could not determine the action. Try e.g. 'Make all headings bold', 'Delete the second column from all tables', or 'Summarize this document'."
         }
-
-    except HTTPException:
-        raise
-    except ConnectionError as e:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=str(e)
-        )
-    except Exception as e:
-        logger.exception("Error in AI command endpoint: %s", e)
-        raise HTTPException(status_code=500, detail="Internal server error while processing the AI command.")
 
 
 @router.post("/{doc_id}/tables/mutate")

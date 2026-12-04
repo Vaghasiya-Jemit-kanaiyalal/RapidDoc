@@ -259,5 +259,16 @@ class ResetPasswordRequest(BaseModel):
     new_password: str = Field(..., min_length=6, description="New password must be at least 6 characters")
 
 
+class ChatMessageCreate(BaseModel):
+    role: str = Field(..., pattern="^(user|assistant)$")
+    content: str = Field(..., min_length=1)
+    action: Optional[str] = None
+    engine: Optional[str] = None
+    payload: Optional[Dict[str, Any]] = None
+    selection: Optional[Dict[str, Any]] = None
+    has_image: Optional[bool] = False
+
+
+
 
 

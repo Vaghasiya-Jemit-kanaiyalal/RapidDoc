@@ -198,7 +198,7 @@ export const UploadZone = ({ token, onUploadSuccess }) => {
         <label htmlFor="file-upload" className="w-full h-full flex flex-col items-center justify-center cursor-pointer relative z-10">
           {/* Animated Upload Icon Badge with Splash Center */}
           <div className="relative">
-            <div className="w-16 h-16 rounded-2xl bg-gradient-to-tr from-brand-50 to-indigo-50 border border-brand-100/80 text-brand-600 flex items-center justify-center group-hover:scale-110 transition-transform duration-300 shadow-sm mb-4">
+            <div className="w-16 h-16 rounded-2xl bg-brand-50 border border-brand-100/80 text-brand-600 flex items-center justify-center group-hover:scale-110 transition-transform duration-300 shadow-sm mb-4">
               <Upload className="w-7 h-7 text-brand-600" />
             </div>
 

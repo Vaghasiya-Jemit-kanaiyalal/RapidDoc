@@ -77,7 +77,7 @@ export const PipelineStepper = ({
                 opacity: [ 0, 1, 1, 0 ],
               }}
               transition={{ duration: 1.5, ease: [0.16, 1, 0.3, 1] }}
-              className="absolute p-4 rounded-3xl bg-gradient-to-tr from-brand-600 to-indigo-600 text-white shadow-2xl flex items-center justify-center"
+              className="absolute p-4 rounded-3xl bg-gradient-to-tr from-brand-500 to-brand-700 text-white shadow-2xl flex items-center justify-center"
             >
               <SendHorizontal className="w-10 h-10 text-white" />
             </motion.div>
@@ -174,7 +174,7 @@ export const PipelineStepper = ({
           <div className="flex items-center gap-2.5 min-w-[140px]">
             <div className="flex-grow bg-slate-100 rounded-full h-2 overflow-hidden border border-borderline/40">
               <div 
-                className="h-full bg-gradient-to-r from-brand-500 to-indigo-600 transition-all duration-500 rounded-full"
+                className="h-full bg-gradient-to-r from-brand-500 to-brand-700 transition-all duration-500 rounded-full"
                 style={{ width: `${completionPercent}%` }}
               />
             </div>
@@ -188,10 +188,10 @@ export const PipelineStepper = ({
               whileTap={{ scale: 0.97 }}
               onClick={handleSaveAndResume}
               disabled={savingProgress || flyingPlane}
-              className="flex items-center gap-1.5 px-3.5 py-1.5 bg-ink hover:bg-slate-800 disabled:opacity-50 text-white font-bold rounded-xl text-xs shadow-xs transition cursor-pointer"
+              className="flex items-center gap-1.5 px-3.5 py-1.5 bg-white hover:bg-blue-50 disabled:opacity-50 text-brand-700 border border-brand-200 font-bold rounded-xl text-xs shadow-xs transition cursor-pointer"
               title="Save current progress with paper plane flight animation"
             >
-              <SendHorizontal className="w-3.5 h-3.5 text-brand-300" />
+              <SendHorizontal className="w-3.5 h-3.5 text-brand-600" />
               <span>{flyingPlane ? 'Flying...' : savingProgress ? 'Saving...' : 'Save & Resume'}</span>
             </motion.button>
 
@@ -206,7 +206,7 @@ export const PipelineStepper = ({
                     onFinalize();
                   }
                 }}
-                className="flex items-center gap-1.5 px-3.5 py-1.5 bg-gradient-to-r from-brand-600 to-indigo-600 hover:from-brand-700 hover:to-indigo-700 text-white font-bold rounded-xl text-xs shadow-soft-blue transition cursor-pointer"
+                className="flex items-center gap-1.5 px-3.5 py-1.5 bg-brand-600 hover:bg-brand-700 text-white font-bold rounded-xl text-xs shadow-soft-blue transition cursor-pointer"
                 title={`Advance to next step: ${STAGES[currentStage]?.title || 'Next'}`}
               >
                 <span>Next Step</span>
